@@ -1,0 +1,713 @@
+TAP version 13
+# init ui_components.js
+# Subtest: NETALERTXN-15 & NETALERTXN-16: Canvas 2D 30k Turbo Renderer, Dual Layout, 4-Tier LOD, Sprite Atlas, Quadtree Hit-Test, Minimap & Spotlight
+    # Subtest: Positive: Dual Layout (horizontal & radial), 4-Tier Semantic LOD (< 50 ms), Hit-Test, Minimap & Search Spotlight
+        # Subtest: computes horizontal and radial layouts for 1 nodes and executes renderFrame() across LOD 0, 1, 2, and 3 in < 50 ms
+        ok 1 - computes horizontal and radial layouts for 1 nodes and executes renderFrame() across LOD 0, 1, 2, and 3 in < 50 ms
+          ---
+          duration_ms: 10.233034
+          type: 'test'
+          ...
+        # Subtest: computes horizontal and radial layouts for 100 nodes and executes renderFrame() across LOD 0, 1, 2, and 3 in < 50 ms
+        ok 2 - computes horizontal and radial layouts for 100 nodes and executes renderFrame() across LOD 0, 1, 2, and 3 in < 50 ms
+          ---
+          duration_ms: 6.516931
+          type: 'test'
+          ...
+        # Subtest: computes horizontal and radial layouts for 1,000 nodes and executes renderFrame() across LOD 0, 1, 2, and 3 in < 50 ms
+        ok 3 - computes horizontal and radial layouts for 1,000 nodes and executes renderFrame() across LOD 0, 1, 2, and 3 in < 50 ms
+          ---
+          duration_ms: 18.056542
+          type: 'test'
+          ...
+        # Subtest: computes horizontal and radial layouts for 30,000 nodes and executes renderFrame() across LOD 0, 1, 2, and 3 in < 50 ms
+        ok 4 - computes horizontal and radial layouts for 30,000 nodes and executes renderFrame() across LOD 0, 1, 2, and 3 in < 50 ms
+          ---
+          duration_ms: 318.918195
+          type: 'test'
+          ...
+        # Subtest: radial layout places Internet at (0, 0), Hop 1 gateways on Inner Ring 1, Switches/APs on Ring 2, and leaf nodes on 360-degree sector arcs around their parent switch/AP
+        ok 5 - radial layout places Internet at (0, 0), Hop 1 gateways on Inner Ring 1, Switches/APs on Ring 2, and leaf nodes on 360-degree sector arcs around their parent switch/AP
+          ---
+          duration_ms: 1.306528
+          type: 'test'
+          ...
+        # Subtest: supports O(log N) Quadtree hit-testing for hover (\#hover-box), [+/-] subtree/cluster collapse, and node body click (handleNodeClick)
+        ok 6 - supports O(log N) Quadtree hit-testing for hover (\#hover-box), [+/-] subtree/cluster collapse, and node body click (handleNodeClick)
+          ---
+          duration_ms: 11.637654
+          type: 'test'
+          ...
+        # Subtest: renders the 180x120px Minimap Radar (\#naxCanvasMinimap) and pans camera on minimap click/drag
+        ok 7 - renders the 180x120px Minimap Radar (\#naxCanvasMinimap) and pans camera on minimap click/drag
+          ---
+          duration_ms: 0.736798
+          type: 'test'
+          ...
+        # Subtest: Search Spotlight Dimming dims non-matching nodes to globalAlpha = 0.12 and highlights matching nodes + their upstream ancestor path back to Internet
+        ok 8 - Search Spotlight Dimming dims non-matching nodes to globalAlpha = 0.12 and highlights matching nodes + their upstream ancestor path back to Internet
+          ---
+          duration_ms: 2.108077
+          type: 'test'
+          ...
+        # Subtest: mounts DOM stage, binds mouse/wheel/minimap events, and handles zoom/fit/layout transitions via NaxMapHost
+        ok 9 - mounts DOM stage, binds mouse/wheel/minimap events, and handles zoom/fit/layout transitions via NaxMapHost
+          ---
+          duration_ms: 8.444534
+          type: 'test'
+          ...
+        1..9
+    ok 1 - Positive: Dual Layout (horizontal & radial), 4-Tier Semantic LOD (< 50 ms), Hit-Test, Minimap & Search Spotlight
+      ---
+      duration_ms: 379.656422
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: Sprite Icon Atlas URL Rejection, 128-Entry LRU & 4096px Backing Store Clamp
+        # Subtest: rejects http://, https://, javascript:, vbscript:, data:, and protocol-relative URLs with zero external fetches
+        ok 1 - rejects http://, https://, javascript:, vbscript:, data:, and protocol-relative URLs with zero external fetches
+          ---
+          duration_ms: 0.687586
+          type: 'test'
+          ...
+        # Subtest: rasterizes sanitized SVG and FontAwesome icons and enforces the bounded 128-entry LRU cap
+        ok 2 - rasterizes sanitized SVG and FontAwesome icons and enforces the bounded 128-entry LRU cap
+          ---
+          duration_ms: 2.325799
+          type: 'test'
+          ...
+        # Subtest: clamps canvas backing store dimensions to devicePixelRatio <= 2 and max 4096 x 4096 pixels
+        ok 3 - clamps canvas backing store dimensions to devicePixelRatio <= 2 and max 4096 x 4096 pixels
+          ---
+          duration_ms: 0.312931
+          type: 'test'
+          ...
+        1..3
+    ok 2 - Negative/Security: Sprite Icon Atlas URL Rejection, 128-Entry LRU & 4096px Backing Store Clamp
+      ---
+      duration_ms: 3.520173
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: N = 1 (Internet Only) and N = 30,000 (Unclustered) Finite Transforms
+        # Subtest: renders N = 1 unclustered nodes in horizontal and radial modes with finite coordinates and zero NaN/Infinity transforms
+        ok 1 - renders N = 1 unclustered nodes in horizontal and radial modes with finite coordinates and zero NaN/Infinity transforms
+          ---
+          duration_ms: 0.691329
+          type: 'test'
+          ...
+        # Subtest: renders N = 30,000 unclustered nodes in horizontal and radial modes with finite coordinates and zero NaN/Infinity transforms
+        ok 2 - renders N = 30,000 unclustered nodes in horizontal and radial modes with finite coordinates and zero NaN/Infinity transforms
+          ---
+          duration_ms: 229.62765
+          type: 'test'
+          ...
+        1..2
+    ok 3 - Edge/Boundary: N = 1 (Internet Only) and N = 30,000 (Unclustered) Finite Transforms
+      ---
+      duration_ms: 230.451312
+      type: 'suite'
+      ...
+    1..3
+ok 1 - NETALERTXN-15 & NETALERTXN-16: Canvas 2D 30k Turbo Renderer, Dual Layout, 4-Tier LOD, Sprite Atlas, Quadtree Hit-Test, Minimap & Spotlight
+  ---
+  duration_ms: 614.75358
+  type: 'suite'
+  ...
+# Error loading topology data: error Unauthorized
+# Authorization failed! API_TOKEN may be invalid. Check that API_TOKEN setting is correct and not empty.
+# Subtest: NETALERTXN-4: Tabbed Host Shell (NaxMapHost), Reactive Filters & Lazy Bottom Tabs
+    # Subtest: Positive: 4-Plugin Registration, Tab Persistence, Reactive Filters, Search & Breadcrumbs
+        # Subtest: registers all 4 renderer plugins, activates the selected tab, persists active tab state, and dispatches filter/search/breadcrumb changes without reloading the page
+        ok 1 - registers all 4 renderer plugins, activates the selected tab, persists active tab state, and dispatches filter/search/breadcrumb changes without reloading the page
+          ---
+          duration_ms: 14.604124
+          type: 'test'
+          ...
+        # Subtest: synchronizes toolbar DOM elements, event listeners, and fallback renderers cleanly
+        ok 2 - synchronizes toolbar DOM elements, event listeners, and fallback renderers cleanly
+          ---
+          duration_ms: 15.024627
+          type: 'test'
+          ...
+        # Subtest: network-events.js and network-init.js integrate with NaxMapHost without page reloads
+        ok 3 - network-events.js and network-init.js integrate with NaxMapHost without page reloads
+          ---
+          duration_ms: 14.178609
+          type: 'test'
+          ...
+        1..3
+    ok 1 - Positive: 4-Plugin Registration, Tab Persistence, Reactive Filters, Search & Breadcrumbs
+      ---
+      duration_ms: 44.830345
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: Hostile URL Parameters & XSS Prevention
+        # Subtest: unknown ?renderer=evil or non-numeric ?synthetic=evil query parameters fall back safely to default "svg" and 0 without injection
+        ok 1 - unknown ?renderer=evil or non-numeric ?synthetic=evil query parameters fall back safely to default "svg" and 0 without injection
+          ---
+          duration_ms: 0.833227
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: Hostile URL Parameters & XSS Prevention
+      ---
+      duration_ms: 1.136607
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: Lazy Bottom Switch/AP Tab Loading at 200 Infrastructure Nodes
+        # Subtest: with 200 bottom network infrastructure nodes (devIsNetworkNodeDynamic == 1), initial page load invokes loadConnectedDevices at most once (for the active tab) rather than 200 times
+        ok 1 - with 200 bottom network infrastructure nodes (devIsNetworkNodeDynamic == 1), initial page load invokes loadConnectedDevices at most once (for the active tab) rather than 200 times
+          ---
+          duration_ms: 3.292251
+          type: 'test'
+          ...
+        1..1
+    ok 3 - Edge/Boundary: Lazy Bottom Switch/AP Tab Loading at 200 Infrastructure Nodes
+      ---
+      duration_ms: 3.410238
+      type: 'suite'
+      ...
+    1..3
+ok 2 - NETALERTXN-4: Tabbed Host Shell (NaxMapHost), Reactive Filters & Lazy Bottom Tabs
+  ---
+  duration_ms: 50.586888
+  type: 'suite'
+  ...
+# init ui_components.js
+# Subtest: NETALERTXN-12: Plugin 3A / HTML Card Component & Cubic Bezier Connector Layer
+    # Subtest: Positive: Crisp Native HTML Cards, Port Chips, WiFi Badges, Status Classes & Bezier Connectors
+        # Subtest: renders .nax-html-card elements with accurate .nax-port-chip text, fa-wifi/fa-ethernet/fa-circle-question icon classes, status border/icon classes, VLAN/SSID pills, and cubic Bezier connectors
+        ok 1 - renders .nax-html-card elements with accurate .nax-port-chip text, fa-wifi/fa-ethernet/fa-circle-question icon classes, status border/icon classes, VLAN/SSID pills, and cubic Bezier connectors
+          ---
+          duration_ms: 76.775375
+          type: 'test'
+          ...
+        1..1
+    ok 1 - Positive: Crisp Native HTML Cards, Port Chips, WiFi Badges, Status Classes & Bezier Connectors
+      ---
+      duration_ms: 77.682613
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: XSS Neutralization in HTML Cards Layer
+        # Subtest: hostile devName, devVendor, devParentPort, devSSID, and devIcon payloads produce zero <script>, <iframe>, or inline on* attributes inside .nax-html-cards-layer
+        ok 1 - hostile devName, devVendor, devParentPort, devSSID, and devIcon payloads produce zero <script>, <iframe>, or inline on* attributes inside .nax-html-cards-layer
+          ---
+          duration_ms: 21.635115
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: XSS Neutralization in HTML Cards Layer
+      ---
+      duration_ms: 21.79233
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: 1-Node Topology (Internet Only) & Collapsed Subtrees (hiddenChildren = true)
+        # Subtest: renders 1-node topology (Internet only) with 1 card and 0 connectors
+        ok 1 - renders 1-node topology (Internet only) with 1 card and 0 connectors
+          ---
+          duration_ms: 17.044709
+          type: 'test'
+          ...
+        # Subtest: renders multi-hop topology with collapsed subtrees (hiddenChildren = true) with accurate card classes, [+] badge count, and connector counts
+        ok 2 - renders multi-hop topology with collapsed subtrees (hiddenChildren = true) with accurate card classes, [+] badge count, and connector counts
+          ---
+          duration_ms: 207.017961
+          type: 'test'
+          ...
+        1..2
+    ok 3 - Edge/Boundary: 1-Node Topology (Internet Only) & Collapsed Subtrees (hiddenChildren = true)
+      ---
+      duration_ms: 224.284043
+      type: 'suite'
+      ...
+    1..3
+ok 3 - NETALERTXN-12: Plugin 3A / HTML Card Component & Cubic Bezier Connector Layer
+  ---
+  duration_ms: 324.809604
+  type: 'suite'
+  ...
+# init ui_components.js
+# Subtest: NETALERTXN-13: Plugin 3B / HTML Nodes 30k Virtualization, Fixed 150-Card Pool & <16ms Frustum Updates
+    # Subtest: Positive: 30,000-Node Pool Cap (<= 150 Cards), Super-Node Clusters, Pagination & Subtree Focus
+        # Subtest: at N = 30,000 nodes, mounts <= 150 .nax-html-card elements across all zoom levels and viewport pan positions, and supports cluster pagination and 1-click subtree focus
+        ok 1 - at N = 30,000 nodes, mounts <= 150 .nax-html-card elements across all zoom levels and viewport pan positions, and supports cluster pagination and 1-click subtree focus
+          ---
+          duration_ms: 633.303676
+          type: 'test'
+          ...
+        1..1
+    ok 1 - Positive: 30,000-Node Pool Cap (<= 150 Cards), Super-Node Clusters, Pagination & Subtree Focus
+      ---
+      duration_ms: 634.181606
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: Recycled Card Attribute & Script Scrubbing
+        # Subtest: recycling a pooled card from Device A to Device B completely overwrites all data-* attributes and text fields without leaking stale attributes or executing scripts
+        ok 1 - recycling a pooled card from Device A to Device B completely overwrites all data-* attributes and text fields without leaking stale attributes or executing scripts
+          ---
+          duration_ms: 22.16178
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: Recycled Card Attribute & Script Scrubbing
+      ---
+      duration_ms: 22.327273
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: Viewport Pan/Zoom Update at N = 30,000 in < 16 ms (>= 60 FPS)
+        # Subtest: executes viewport pan and zoom updates at N = 30,000 in < 16 ms per frame
+        ok 1 - executes viewport pan and zoom updates at N = 30,000 in < 16 ms per frame
+          ---
+          duration_ms: 301.522033
+          type: 'test'
+          ...
+        1..1
+    ok 3 - Edge/Boundary: Viewport Pan/Zoom Update at N = 30,000 in < 16 ms (>= 60 FPS)
+      ---
+      duration_ms: 301.821705
+      type: 'suite'
+      ...
+    1..3
+ok 4 - NETALERTXN-13: Plugin 3B / HTML Nodes 30k Virtualization, Fixed 150-Card Pool & <16ms Frustum Updates
+  ---
+  duration_ms: 959.452617
+  type: 'suite'
+  ...
+# Subtest: NETALERTXN-9: [Plugin 2A / Mermaid DSL Compiler & Sanitizer] Strict Mermaid Flowchart Generator
+    # Subtest: Positive: Valid flowchart LR Syntax, Port/VLAN/SSID/Virtual Edges, classDef & linkStyle Colors
+        # Subtest: generateMermaidDSL produces valid flowchart LR syntax with accurate port/VLAN/SSID/virtual edge labels, --> / -.-> / -.- arrows, classDef status assignments, and linkStyle relationship colors
+        ok 1 - generateMermaidDSL produces valid flowchart LR syntax with accurate port/VLAN/SSID/virtual edge labels, --> / -.-> / -.- arrows, classDef status assignments, and linkStyle relationship colors
+          ---
+          duration_ms: 6.358762
+          type: 'test'
+          ...
+        # Subtest: locks window.mermaid with strict configuration and renders offline zero-dependency SVG with .mmd drawer & Copy Mermaid integration
+        ok 2 - locks window.mermaid with strict configuration and renders offline zero-dependency SVG with .mmd drawer & Copy Mermaid integration
+          ---
+          duration_ms: 30.235444
+          type: 'test'
+          ...
+        1..2
+    ok 1 - Positive: Valid flowchart LR Syntax, Port/VLAN/SSID/Virtual Edges, classDef & linkStyle Colors
+      ---
+      duration_ms: 37.536884
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: Directive Lockdown, Click Statement Blocking & HTML/SVG Escaping
+        # Subtest: hostile inputs devName = "%%{init: {'securityLevel': 'loose'}}%%\\nclick N_0 call alert(1)" and devSSID = 'WiFi| --> Evil["<script>alert(1)</script>"]' produce zero %%{ directives, zero click statements, and zero unescaped HTML tags in the DSL and rendered SVG
+        ok 1 - hostile inputs devName = "%%{init: {'securityLevel': 'loose'}}%%\\nclick N_0 call alert(1)" and devSSID = 'WiFi| --> Evil["<script>alert(1)</script>"]' produce zero %%{ directives, zero click statements, and zero unescaped HTML tags in the DSL and rendered SVG
+          ---
+          duration_ms: 0.721169
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: Directive Lockdown, Click Statement Blocking & HTML/SVG Escaping
+      ---
+      duration_ms: 0.863438
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: 1-Node Topology (Internet Only) & Empty Input Fallbacks
+        # Subtest: 1-node topology (Internet only) generates a valid single-node flowchart LR diagram without edge syntax errors
+        ok 1 - 1-node topology (Internet only) generates a valid single-node flowchart LR diagram without edge syntax errors
+          ---
+          duration_ms: 1.285594
+          type: 'test'
+          ...
+        1..1
+    ok 3 - Edge/Boundary: 1-Node Topology (Internet Only) & Empty Input Fallbacks
+      ---
+      duration_ms: 1.424385
+      type: 'suite'
+      ...
+    1..3
+ok 5 - NETALERTXN-9: [Plugin 2A / Mermaid DSL Compiler & Sanitizer] Strict Mermaid Flowchart Generator
+  ---
+  duration_ms: 41.070731
+  type: 'suite'
+  ...
+# Subtest: NETALERTXN-10: [Plugin 2B / Mermaid 30k Scale & Drill-Down] Backbone + Super-Node Bucket Summarization
+    # Subtest: Positive: 30k Scale Backbone + Summary Buckets, Switch Drill-Down, Bucket Pagination & Breadcrumbs
+        # Subtest: at N = 30,000 nodes, NaxMermaidRenderer produces a Mermaid diagram with <= 120 nodes representing the network backbone and summary buckets, and drilling into a switch or bucket pages through its leaf devices accurately
+        ok 1 - at N = 30,000 nodes, NaxMermaidRenderer produces a Mermaid diagram with <= 120 nodes representing the network backbone and summary buckets, and drilling into a switch or bucket pages through its leaf devices accurately
+          ---
+          duration_ms: 259.74001
+          type: 'test'
+          ...
+        1..1
+    ok 1 - Positive: 30k Scale Backbone + Summary Buckets, Switch Drill-Down, Bucket Pagination & Breadcrumbs
+      ---
+      duration_ms: 260.698182
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: Delegated DOM dataset.nodeId Lookup & Zero Inline JS Execution
+        # Subtest: clicking or hovering a Mermaid node maps N_<idx> back to the in-memory device model via dataset.nodeId without executing inline JS strings
+        ok 1 - clicking or hovering a Mermaid node maps N_<idx> back to the in-memory device model via dataset.nodeId without executing inline JS strings
+          ---
+          duration_ms: 4.048539
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: Delegated DOM dataset.nodeId Lookup & Zero Inline JS Execution
+      ---
+      duration_ms: 4.210527
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: Scale Benchmarks for N = 1, N = 80, N = 1,000, and N = 30,000 (< 200 ms)
+        # Subtest: N = 1, N = 80, N = 1,000, and N = 30,000 all compile and render in < 200 ms while respecting MAX_MERMAID_NODES = 120 and MAX_MERMAID_EDGES = 250
+        ok 1 - N = 1, N = 80, N = 1,000, and N = 30,000 all compile and render in < 200 ms while respecting MAX_MERMAID_NODES = 120 and MAX_MERMAID_EDGES = 250
+          ---
+          duration_ms: 92.686064
+          type: 'test'
+          ...
+        1..1
+    ok 3 - Edge/Boundary: Scale Benchmarks for N = 1, N = 80, N = 1,000, and N = 30,000 (< 200 ms)
+      ---
+      duration_ms: 93.062972
+      type: 'suite'
+      ...
+    1..3
+ok 6 - NETALERTXN-10: [Plugin 2B / Mermaid 30k Scale & Drill-Down] Backbone + Super-Node Bucket Summarization
+  ---
+  duration_ms: 359.087197
+  type: 'suite'
+  ...
+# Calculated nodeWidthPx = 160 emSize = 1  screenWidthEm: 61.5625  emToPx(screenWidthEm): 985
+# { create: [Function: create] }
+# null
+# Infinite recursion detected at node: internet
+# getHierarchy(): Internet node not found
+# Subtest: NETALERTXN-6: [Plugin 1A / Revised SVG Core] Pure SVG Card Geometry (190x42px), <defs> Symbols & Semantic Zoom
+    # Subtest: Positive: Constant 190x42px Geometry, <defs> Symbols, Status Colors, Links & Labels
+        # Subtest: renders nodes with constant width="190", height="28", rx="14" regardless of whether leaf count is 1 or 500
+        ok 1 - renders nodes with constant width="190", height="28", rx="14" regardless of whether leaf count is 1 or 500
+          ---
+          duration_ms: 29.465683
+          type: 'test'
+          ...
+        # Subtest: outputs <defs> symbols, accurate port numbers, WiFi/Ethernet/Unknown symbols, status accent bars, link dash styles, and VLAN/SSID edge labels
+        ok 2 - outputs <defs> symbols, accurate port numbers, WiFi/Ethernet/Unknown symbols, status accent bars, link dash styles, and VLAN/SSID edge labels
+          ---
+          duration_ms: 6.579839
+          type: 'test'
+          ...
+        # Subtest: supports network-tree.js initTree() and toggleSubTree() delegation to NaxSvgRenderer
+        ok 3 - supports network-tree.js initTree() and toggleSubTree() delegation to NaxSvgRenderer
+          ---
+          duration_ms: 10.250072
+          type: 'test'
+          ...
+        1..3
+    ok 1 - Positive: Constant 190x42px Geometry, <defs> Symbols, Status Colors, Links & Labels
+      ---
+      duration_ms: 47.336314
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: Hostile Payloads Bound via .textContent Produce 0 <script> or <img> Elements
+        # Subtest: hostile devName = "<script>alert(1)</script>" and devParentPort = ""><img onerror=alert(1)>" produce 0 <script> or <img> elements in the SVG DOM
+        ok 1 - hostile devName = "<script>alert(1)</script>" and devParentPort = ""><img onerror=alert(1)>" produce 0 <script> or <img> elements in the SVG DOM
+          ---
+          duration_ms: 2.223529
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: Hostile Payloads Bound via .textContent Produce 0 <script> or <img> Elements
+      ---
+      duration_ms: 2.414388
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: 3-Tier Semantic Zoom Transitions & 1-Node Centered Camera Transform
+        # Subtest: zoom scale transitions (k = 0.2, k = 0.8, k = 1.6) toggle .nax-zoom-macro and .nax-zoom-detail classes accurately
+        ok 1 - zoom scale transitions (k = 0.2, k = 0.8, k = 1.6) toggle .nax-zoom-macro and .nax-zoom-detail classes accurately
+          ---
+          duration_ms: 5.113892
+          type: 'test'
+          ...
+        # Subtest: 1-node topology (Internet only) renders with 0 links and valid centered camera transform
+        ok 2 - 1-node topology (Internet only) renders with 0 links and valid centered camera transform
+          ---
+          duration_ms: 0.846229
+          type: 'test'
+          ...
+        1..2
+    ok 3 - Edge/Boundary: 3-Tier Semantic Zoom Transitions & 1-Node Centered Camera Transform
+      ---
+      duration_ms: 6.336217
+      type: 'suite'
+      ...
+    1..3
+ok 7 - NETALERTXN-6: [Plugin 1A / Revised SVG Core] Pure SVG Card Geometry (190x42px), <defs> Symbols & Semantic Zoom
+  ---
+  duration_ms: 57.244159
+  type: 'suite'
+  ...
+# init ui_components.js
+# Subtest: NETALERTXN-7: [Plugin 1B / Revised SVG 30k Scale] Quadtree Frustum Culling, Super-Node Cluster Pills & 1-to-30,000 Verification
+    # Subtest: Positive: 30,000-Node Frustum Culling, Super-Node Cluster Pills, Paging, Drill-Down & Hover/Click
+        # Subtest: at N = 30,000 nodes, mounts <= 400 SVG <g class="svg-node"> elements, renders Super-Node Cluster Pills with accurate status counts, and pages/expands/drills-down on click
+        ok 1 - at N = 30,000 nodes, mounts <= 400 SVG <g class="svg-node"> elements, renders Super-Node Cluster Pills with accurate status counts, and pages/expands/drills-down on click
+          ---
+          duration_ms: 180.317385
+          type: 'test'
+          ...
+        # Subtest: wires .hover-node-info data attributes and handleNodeClick delegation for \#hover-box and bottom Switch/AP tab sync
+        ok 2 - wires .hover-node-info data attributes and handleNodeClick delegation for \#hover-box and bottom Switch/AP tab sync
+          ---
+          duration_ms: 2.392509
+          type: 'test'
+          ...
+        1..2
+    ok 1 - Positive: 30,000-Node Frustum Culling, Super-Node Cluster Pills, Paging, Drill-Down & Hover/Click
+      ---
+      duration_ms: 183.538906
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: Hard DOM Ceiling (MAX_DOM_SVG_NODES = 400) Under Rapid Pan/Zoom & 10,000-Leaf Switch
+        # Subtest: rapid pan/zoom or clicking expand on a 10,000-leaf switch never exceeds MAX_DOM_SVG_NODES = 400 in the DOM
+        ok 1 - rapid pan/zoom or clicking expand on a 10,000-leaf switch never exceeds MAX_DOM_SVG_NODES = 400 in the DOM
+          ---
+          duration_ms: 447.297309
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: Hard DOM Ceiling (MAX_DOM_SVG_NODES = 400) Under Rapid Pan/Zoom & 10,000-Leaf Switch
+      ---
+      duration_ms: 447.779565
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: Frame Render Latency < 250 ms Across N = 1, 100, 1,000, and 30,000 Nodes
+        # Subtest: renders N = 1 nodes in < 250 ms per frame with <= 400 DOM nodes
+        ok 1 - renders N = 1 nodes in < 250 ms per frame with <= 400 DOM nodes
+          ---
+          duration_ms: 1.211041
+          type: 'test'
+          ...
+        # Subtest: renders N = 100 nodes in < 250 ms per frame with <= 400 DOM nodes
+        ok 2 - renders N = 100 nodes in < 250 ms per frame with <= 400 DOM nodes
+          ---
+          duration_ms: 5.782961
+          type: 'test'
+          ...
+        # Subtest: renders N = 1,000 nodes in < 250 ms per frame with <= 400 DOM nodes
+        ok 3 - renders N = 1,000 nodes in < 250 ms per frame with <= 400 DOM nodes
+          ---
+          duration_ms: 6.502094
+          type: 'test'
+          ...
+        # Subtest: renders N = 30,000 nodes in < 250 ms per frame with <= 400 DOM nodes
+        ok 4 - renders N = 30,000 nodes in < 250 ms per frame with <= 400 DOM nodes
+          ---
+          duration_ms: 87.075019
+          type: 'test'
+          ...
+        1..4
+    ok 3 - Edge/Boundary: Frame Render Latency < 250 ms Across N = 1, 100, 1,000, and 30,000 Nodes
+      ---
+      duration_ms: 100.931947
+      type: 'suite'
+      ...
+    1..3
+ok 8 - NETALERTXN-7: [Plugin 1B / Revised SVG 30k Scale] Quadtree Frustum Culling, Super-Node Cluster Pills & 1-to-30,000 Verification
+  ---
+  duration_ms: 733.427645
+  type: 'suite'
+  ...
+# Subtest: NETALERTXN-17..20: Remediation of Mermaid Pan/Zoom, 4-Tab Focal Pinch-Zoom, Revised SVG Mobile Visibility/Expand & 30k Radial De-Overlap
+    # Subtest: NETALERTXN-17: Mermaid Interactive Camera Transform, Mouse Drag-Pan & Wheel Zoom
+        # Subtest: renders <g class="root nax-mermaid-camera">, pans left/right/up/down via mouse drag without accidental click, and zooms via wheel & API
+        ok 1 - renders <g class="root nax-mermaid-camera">, pans left/right/up/down via mouse drag without accidental click, and zooms via wheel & API
+          ---
+          duration_ms: 13.232199
+          type: 'test'
+          ...
+        1..1
+    ok 1 - NETALERTXN-17: Mermaid Interactive Camera Transform, Mouse Drag-Pan & Wheel Zoom
+      ---
+      duration_ms: 14.001427
+      type: 'suite'
+      ...
+    # Subtest: NETALERTXN-18: Touchpoint-Locked Focal Pinch-Zoom Across SVG, Mermaid, HTML & Canvas
+        # Subtest: all 4 renderer plugins preserve exact world coordinate under touch midpoint during 2-finger pinch-zoom + midpoint pan
+        ok 1 - all 4 renderer plugins preserve exact world coordinate under touch midpoint during 2-finger pinch-zoom + midpoint pan
+          ---
+          duration_ms: 51.466617
+          type: 'test'
+          ...
+        1..1
+    ok 2 - NETALERTXN-18: Touchpoint-Locked Focal Pinch-Zoom Across SVG, Mermaid, HTML & Canvas
+      ---
+      duration_ms: 51.712496
+      type: 'suite'
+      ...
+    # Subtest: NETALERTXN-19: Revised SVG Mobile Viewport Fit, Outgoing Links, Collapsed Orphan Prevention & 1-Tap Expand
+        # Subtest: mounts all hierarchy tiers (Internet -> Router -> Switches -> APs -> WiFi Clusters) on a 396px mobile viewport instead of clipping at 2 nodes
+        ok 1 - mounts all hierarchy tiers (Internet -> Router -> Switches -> APs -> WiFi Clusters) on a 396px mobile viewport instead of clipping at 2 nodes
+          ---
+          duration_ms: 2.454164
+          type: 'test'
+          ...
+        # Subtest: collapsing a switch marks its descendants as visited so zero descendants leak into internet.children as orphans, and 1-tap on collapsed card expands it
+        ok 2 - collapsing a switch marks its descendants as visited so zero descendants leak into internet.children as orphans, and 1-tap on collapsed card expands it
+          ---
+          duration_ms: 0.816076
+          type: 'test'
+          ...
+        1..2
+    ok 3 - NETALERTXN-19: Revised SVG Mobile Viewport Fit, Outgoing Links, Collapsed Orphan Prevention & 1-Tap Expand
+      ---
+      duration_ms: 3.492294
+      type: 'suite'
+      ...
+    # Subtest: NETALERTXN-20: 30,000-Node Radial Layout Produces Zero Card Overlaps in Both ScaleEngine and Canvas
+        # Subtest: at N = 30,000 (clustered), computeRadialLayout and computeRadialOrbitLayout produce 0 pairwise card overlaps
+        ok 1 - at N = 30,000 (clustered), computeRadialLayout and computeRadialOrbitLayout produce 0 pairwise card overlaps
+          ---
+          duration_ms: 147.135453
+          type: 'test'
+          ...
+        1..1
+    ok 4 - NETALERTXN-20: 30,000-Node Radial Layout Produces Zero Card Overlaps in Both ScaleEngine and Canvas
+      ---
+      duration_ms: 147.520765
+      type: 'suite'
+      ...
+    # Subtest: NETALERTXN-21: Stock 5-Indicator & Compact Stadium Pill (190x28, rx=14) Parity
+        # Subtest: enforces all 5 stock indicators in Revised SVG: (1) left-side network label, (2) overlaid port on 30% gray medium icon (including port=0 Ethernet), (3) status-tinted base64 device icon, (4) bold single-line devName in 190x28 rx=14 pill, (5) 30% gray fa-hard-drive + square [+/-]
+        ok 1 - enforces all 5 stock indicators in Revised SVG: (1) left-side network label, (2) overlaid port on 30% gray medium icon (including port=0 Ethernet), (3) status-tinted base64 device icon, (4) bold single-line devName in 190x28 rx=14 pill, (5) 30% gray fa-hard-drive + square [+/-]
+          ---
+          duration_ms: 1.980899
+          type: 'test'
+          ...
+        1..1
+    ok 5 - NETALERTXN-21: Stock 5-Indicator & Compact Stadium Pill (190x28, rx=14) Parity
+      ---
+      duration_ms: 2.120178
+      type: 'suite'
+      ...
+    # Subtest: NETALERTXN-22: Single-Cluster Expansion in Radial Mode Never Triggers 140px Local Orbit Overlap
+        # Subtest: expanding a 25-leaf WiFi cluster when totalTreeNodes <= 40 produces 0 pairwise overlaps in both ScaleEngine and Canvas and never mutates SVG Tree layout
+        ok 1 - expanding a 25-leaf WiFi cluster when totalTreeNodes <= 40 produces 0 pairwise overlaps in both ScaleEngine and Canvas and never mutates SVG Tree layout
+          ---
+          duration_ms: 0.844158
+          type: 'test'
+          ...
+        1..1
+    ok 6 - NETALERTXN-22: Single-Cluster Expansion in Radial Mode Never Triggers 140px Local Orbit Overlap
+      ---
+      duration_ms: 0.980992
+      type: 'suite'
+      ...
+    1..6
+ok 9 - NETALERTXN-17..20: Remediation of Mermaid Pan/Zoom, 4-Tab Focal Pinch-Zoom, Revised SVG Mobile Visibility/Expand & 30k Radial De-Overlap
+  ---
+  duration_ms: 221.385993
+  type: 'suite'
+  ...
+# init ui_components.js
+# Subtest: NETALERTXN-3: NetworkScaleEngine, Cache Quota Guard & Hover XSS Sanitizer
+    # Subtest: Positive: Scale Pipeline (1, 100, 1,000, and 30,000 nodes), Metadata & Quadtree2D
+        # Subtest: accurately processes 1 nodes in < 100 ms with zero overlapping sibling coordinates
+        ok 1 - accurately processes 1 nodes in < 100 ms with zero overlapping sibling coordinates
+          ---
+          duration_ms: 5.401494
+          type: 'test'
+          ...
+        # Subtest: accurately processes 100 nodes in < 100 ms with zero overlapping sibling coordinates
+        ok 2 - accurately processes 100 nodes in < 100 ms with zero overlapping sibling coordinates
+          ---
+          duration_ms: 3.180925
+          type: 'test'
+          ...
+        # Subtest: accurately processes 1,000 nodes in < 100 ms with zero overlapping sibling coordinates
+        ok 3 - accurately processes 1,000 nodes in < 100 ms with zero overlapping sibling coordinates
+          ---
+          duration_ms: 5.723548
+          type: 'test'
+          ...
+        # Subtest: accurately processes 30,000 nodes in < 100 ms with zero overlapping sibling coordinates
+        ok 4 - accurately processes 30,000 nodes in < 100 ms with zero overlapping sibling coordinates
+          ---
+          duration_ms: 93.476495
+          type: 'test'
+          ...
+        # Subtest: normalizes port, WiFi/Ethernet medium, link dash style, linkColor, and status accurately
+        ok 5 - normalizes port, WiFi/Ethernet medium, link dash style, linkColor, and status accurately
+          ---
+          duration_ms: 0.801055
+          type: 'test'
+          ...
+        # Subtest: supports Super-Node leaf clustering, expandCluster(), setClusterPage(), and computeRadialLayout()
+        ok 6 - supports Super-Node leaf clustering, expandCluster(), setClusterPage(), and computeRadialLayout()
+          ---
+          duration_ms: 2.880826
+          type: 'test'
+          ...
+        1..6
+    ok 1 - Positive: Scale Pipeline (1, 100, 1,000, and 30,000 nodes), Metadata & Quadtree2D
+      ---
+      duration_ms: 112.543748
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: XSS Neutralization in Icons, Escaper & initHoverNodeInfo
+        # Subtest: sanitizeSvgIcon strips <svg onload=alert(1)>, <script>, <img onerror=...>, <foreignObject>, <use>, and javascript: URIs
+        ok 1 - sanitizeSvgIcon strips <svg onload=alert(1)>, <script>, <img onerror=...>, <foreignObject>, <use>, and javascript: URIs
+          ---
+          duration_ms: 0.713734
+          type: 'test'
+          ...
+        # Subtest: escapeHtml and initHoverNodeInfo neutralize attribute/tag breakout strings across all device fields
+        ok 2 - escapeHtml and initHoverNodeInfo neutralize attribute/tag breakout strings across all device fields
+          ---
+          duration_ms: 1.518946
+          type: 'test'
+          ...
+        1..2
+    ok 2 - Negative/Security: XSS Neutralization in Icons, Escaper & initHoverNodeInfo
+      ---
+      duration_ms: 2.562237
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: Cyclic Graphs, Self-Loops, 500-Deep Chains & QuotaExceededError Guard
+        # Subtest: handles cyclic graphs (A -> B -> C -> A) without infinite recursion or lost nodes
+        ok 1 - handles cyclic graphs (A -> B -> C -> A) without infinite recursion or lost nodes
+          ---
+          duration_ms: 0.556145
+          type: 'test'
+          ...
+        # Subtest: handles self-loops (A -> A) cleanly and attaches node under root
+        ok 2 - handles self-loops (A -> A) cleanly and attaches node under root
+          ---
+          duration_ms: 0.27117
+          type: 'test'
+          ...
+        # Subtest: caps 500-deep chains at MAX_TREE_DEPTH = 64 without throwing RangeError
+        ok 3 - caps 500-deep chains at MAX_TREE_DEPTH = 64 without throwing RangeError
+          ---
+          duration_ms: 5.775025
+          type: 'test'
+          ...
+        # Subtest: 30,000-node setCache() falls back to window.__naxMemoryCache without throwing QuotaExceededError
+        ok 4 - 30,000-node setCache() falls back to window.__naxMemoryCache without throwing QuotaExceededError
+          ---
+          duration_ms: 68.335002
+          type: 'test'
+          ...
+        1..4
+    ok 3 - Edge/Boundary: Cyclic Graphs, Self-Loops, 500-Deep Chains & QuotaExceededError Guard
+      ---
+      duration_ms: 75.191137
+      type: 'suite'
+      ...
+    1..3
+ok 10 - NETALERTXN-3: NetworkScaleEngine, Cache Quota Guard & Hover XSS Sanitizer
+  ---
+  duration_ms: 191.492221
+  type: 'suite'
+  ...
+1..10
+# tests 65
+# suites 43
+# pass 65
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2590.919705

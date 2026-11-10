@@ -1,0 +1,53 @@
+{
+  "ticket": "NETALERTXN-21",
+  "stockParityMetrics": {
+    "mountedPills": 27,
+    "pillWidth": "190",
+    "pillHeight": "28",
+    "pillRx": "14",
+    "leftLabelsCount": 19,
+    "sampleLeftLabels": [
+      {
+        "text": "/FluffysNet",
+        "anchor": "end",
+        "fill": "#336c87",
+        "x": "1072"
+      },
+      {
+        "text": "/FluffysNet",
+        "anchor": "end",
+        "fill": "#336c87",
+        "x": "1072"
+      },
+      {
+        "text": "/FluffysNet",
+        "anchor": "end",
+        "fill": "#336c87",
+        "x": "1072"
+      },
+      {
+        "text": "/FluffysNet",
+        "anchor": "end",
+        "fill": "#336c87",
+        "x": "1072"
+      },
+      {
+        "text": "/FluffysNet",
+        "anchor": "end",
+        "fill": "#336c87",
+        "x": "1072"
+      },
+      {
+        "text": "/FluffysNet",
+        "anchor": "end",
+        "fill": "#336c87",
+        "x": "1072"
+      }
+    ],
+    "hwBadges": 6,
+    "collapseSquares": 5,
+    "visibleIpSubtitles": 0,
+    "garageMedium": "ethernet",
+    "garagePortText": ""
+  }
+}

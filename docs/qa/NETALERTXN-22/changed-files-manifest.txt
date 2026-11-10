@@ -1,0 +1,30 @@
+ M docs/qa/NETALERTXN-17/mermaid-initial.png
+ M docs/qa/NETALERTXN-17/mermaid-panned-zoomed.png
+ M docs/qa/NETALERTXN-18/e2e-pinch-zoom-all-tabs.json
+ M docs/qa/NETALERTXN-18/pinch-canvas.png
+ M docs/qa/NETALERTXN-18/pinch-html.png
+ M docs/qa/NETALERTXN-18/pinch-mermaid.png
+ M docs/qa/NETALERTXN-18/pinch-svg.png
+ M docs/qa/NETALERTXN-19/e2e-svg-visibility-expand.json
+ M docs/qa/NETALERTXN-19/svg-desktop-expanded.png
+ M docs/qa/NETALERTXN-19/svg-mobile-expanded.png
+ M docs/qa/NETALERTXN-19/svg-mobile-initial.png
+ M docs/qa/NETALERTXN-20/radial-30k-canvas-closeup.png
+ M docs/qa/NETALERTXN-20/radial-30k-canvas-overview.png
+ M docs/qa/NETALERTXN-20/radial-30k-html.png
+ M docs/qa/NETALERTXN-20/radial-30k-svg-closeup.png
+ M docs/qa/NETALERTXN-20/radial-30k-svg-overview.png
+ M front/css/app.css
+ M front/js/network-map-canvas.js
+ M front/js/network-map-host.js
+ M front/js/network-map-html.js
+ M front/js/network-map-mermaid.js
+ M front/js/network-map-svg.js
+ M front/js/network-scale-engine.js
+ M front/network.php
+ M test/e2e/network_remediation_4bugs.spec.js
+ M test/unit/network_map_svg.test.js
+ M test/unit/network_remediation_4bugs.test.js
+?? docs/qa/NETALERTXN-21/
+?? docs/qa/NETALERTXN-22/
+?? test-results/

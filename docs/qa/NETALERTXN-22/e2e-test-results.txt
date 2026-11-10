@@ -1,0 +1,11 @@
+
+Running 6 tests using 1 worker
+
+  ✓  1 test/e2e/network_remediation_4bugs.spec.js:34:3 › NETALERTXN-17..20: Live Remediation E2E Verification › NETALERTXN-19: Revised SVG mobile & desktop initial visibility (all 10 nodes + 9 links) and 1-tap card expansion (2.7s)
+  ✓  2 test/e2e/network_remediation_4bugs.spec.js:125:3 › NETALERTXN-17..20: Live Remediation E2E Verification › NETALERTXN-17: Mermaid interactive camera (<g class="root nax-mermaid-camera">), mouse drag pan & wheel zoom (1.2s)
+  ✓  3 test/e2e/network_remediation_4bugs.spec.js:198:3 › NETALERTXN-17..20: Live Remediation E2E Verification › NETALERTXN-18: Touchpoint-locked 2-finger pinch-zoom & 1-finger pan across all 4 tabs (SVG, Mermaid, HTML, Canvas) (2.1s)
+  ✓  4 test/e2e/network_remediation_4bugs.spec.js:296:3 › NETALERTXN-17..20: Live Remediation E2E Verification › NETALERTXN-20: Scale 30k Radial Layout De-Overlap across Revised SVG, HTML Nodes, and Canvas 2D (3.8s)
+  ✓  5 test/e2e/network_remediation_4bugs.spec.js:378:3 › NETALERTXN-17..20: Live Remediation E2E Verification › NETALERTXN-21: Stock 5-Indicator & Stadium Pill Parity Across SVG, HTML, Mermaid & Canvas on 150-Device Production Topology (2.4s)
+  ✓  6 test/e2e/network_remediation_4bugs.spec.js:475:3 › NETALERTXN-17..20: Live Remediation E2E Verification › NETALERTXN-22: Single-Cluster Expansion in Tree & Radial Modes Never Triggers 140px Local Orbit Overlap (2.7s)
+
+  6 passed (15.9s)

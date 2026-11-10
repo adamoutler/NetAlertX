@@ -280,7 +280,168 @@ describe('NETALERTXN-17..20: Remediation of Mermaid Pan/Zoom, 4-Tab Focal Pinch-
       assert.equal(
         canvasOverlaps,
         0,
-        `Expected 0 pairwise 190x42 card overlaps in NaxCanvasRenderer.computeRadialOrbitLayout at 30k scale, got ${canvasOverlaps}`
+        `Expected 0 pairwise 190x28 card overlaps in NaxCanvasRenderer.computeRadialOrbitLayout at 30k scale, got ${canvasOverlaps}`
+      );
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // NETALERTXN-21: Stock 5-Indicator & Stadium Pill Parity Across All 4 Renderers
+  // ---------------------------------------------------------------------------
+  describe('NETALERTXN-21: Stock 5-Indicator & Compact Stadium Pill (190x28, rx=14) Parity', () => {
+    it('enforces all 5 stock indicators in Revised SVG: (1) left-side network label, (2) overlaid port on 30% gray medium icon (including port=0 Ethernet), (3) status-tinted base64 device icon, (4) bold single-line devName in 190x28 rx=14 pill, (5) 30% gray fa-hard-drive + square [+/-]', () => {
+      const customSvg = '<svg viewBox="0 0 24 24"><path fill="#000000" d="M2 2h20v20H2z"/></svg>';
+      const customB64 = Buffer.from(customSvg, 'utf8').toString('base64');
+
+      const raw = [
+        {
+          devMac: 'internet',
+          devName: 'Brightspeed',
+          devParentMAC: '',
+          devPresentLastScan: 1,
+          devType: 'Gateway',
+          devIsNetworkNodeDynamic: 1
+        },
+        {
+          devMac: '00:1a:c3:e8:f8:a4',
+          devName: 'Unmanaged Rack switch',
+          devParentMAC: 'internet',
+          devParentPort: 2,
+          devPresentLastScan: 1,
+          devType: 'Switch',
+          devIsNetworkNodeDynamic: 1
+        },
+        {
+          devMac: 'f0:2f:74:14:1b:10',
+          devName: 'Garage wifi',
+          devParentMAC: '00:1a:c3:e8:f8:a4',
+          devParentPort: 0, // Stock NetAlertX port=0 means Ethernet connection with blank port text!
+          devSSID: '',
+          devPresentLastScan: 1,
+          devType: 'AP',
+          devIcon: customB64
+        },
+        {
+          devMac: '76:82:20:06:28:04',
+          devName: 'Pixel 9 Pro Fold',
+          devParentMAC: 'f0:2f:74:14:1b:10',
+          devParentPort: 0,
+          devSSID: 'FluffysNet',
+          devVlan: '',
+          devPresentLastScan: 1,
+          devType: 'Phone',
+          devIcon: customB64
+        }
+      ];
+
+      const h = Engine.buildHierarchy(raw);
+      const c = Engine.buildClusteredTree(h);
+      const l = Engine.computeTreeLayout(c);
+
+      const doc = NaxSvgRenderer.createTestDocument();
+      const container = doc.createElement('div');
+      container.clientWidth = 1280;
+      container.clientHeight = 760;
+
+      NaxSvgRenderer.destroy();
+      NaxSvgRenderer.render(
+        { rawDevices: raw, fullHierarchy: h, clusteredTree: c, layout: l, layoutMode: 'tree' },
+        container
+      );
+
+      const nodeMap = NaxSvgRenderer.getMountedNodeMap();
+      const linkMap = NaxSvgRenderer.getMountedLinkMap();
+
+      // Verify (2) Garage wifi (devParentPort: 0, devSSID: '') is Ethernet with solid link & blank port label
+      const garageEl = nodeMap.get('f0:2f:74:14:1b:10');
+      const garageLayout = l.nodeMap.get('f0:2f:74:14:1b:10');
+      const garageNode = garageLayout.data;
+      assert.ok(garageEl && garageNode, 'Garage wifi node must be mounted');
+      assert.equal(garageNode.devIsEthernet, true, 'devParentPort=0 must set devIsEthernet=true');
+      assert.equal(garageNode.connectionMedium, 'ethernet', 'devParentPort=0 with empty SSID must be ethernet medium');
+      assert.equal(garageNode.portLabel, '', 'devParentPort=0 must render empty port number label');
+      assert.equal(garageNode.linkStyle, 'solid', 'devParentPort=0 with empty SSID must be solid Ethernet');
+      assert.equal(
+        garageEl.querySelector('.nax-medium-icon').getAttribute('href'),
+        '#nax-icon-ethernet',
+        'devParentPort=0 with empty SSID must use #nax-icon-ethernet'
+      );
+
+      // Verify (4) Compact stadium pill geometry (190x28, rx=14) and hidden IP subtitle
+      const cardRect = garageEl.querySelector('.nax-card-bg');
+      assert.equal(cardRect.getAttribute('width'), '190');
+      assert.equal(cardRect.getAttribute('height'), '28');
+      assert.equal(cardRect.getAttribute('rx'), '14');
+      assert.equal(garageEl.querySelector('.nax-node-ip').getAttribute('display'), 'none');
+
+      // Verify (3) Base64 device icon normalized to fill="currentColor" and colored with online green (#00a65a)
+      const devIconEl = garageEl.querySelector('.nax-dev-icon');
+      assert.equal(devIconEl.getAttribute('color'), '#00a65a');
+
+      // Verify (5) Optional hardware icon (fa-hard-drive) & square collapse toggle
+      const hwBadgeEl = garageEl.querySelector('.nax-hw-badge');
+      assert.ok(hwBadgeEl, 'AP type must render fa-hard-drive (.nax-hw-badge)');
+      assert.equal(hwBadgeEl.getAttribute('data-icon'), 'fa-hard-drive');
+      const collapseBtnEl = garageEl.querySelector('.nax-collapse-btn');
+      assert.ok(collapseBtnEl, 'Parent node with children must render .netCollapse square');
+      assert.equal(collapseBtnEl.children[0].getAttribute('width'), '12');
+
+      // Verify (1) Left-side network label (/FluffysNet) placed at targetNode.x - 8 with text-anchor="end"
+      const pixelLinkEl = linkMap.get('76:82:20:06:28:04');
+      assert.ok(pixelLinkEl, 'Link to Pixel 9 Pro Fold must be mounted');
+      const labelEl = pixelLinkEl.querySelector('.nax-link-label');
+      assert.equal(labelEl.textContent, '/FluffysNet');
+      assert.equal(labelEl.getAttribute('text-anchor'), 'end');
+      assert.equal(labelEl.getAttribute('fill'), '#336c87');
+      const pixelLayout = l.nodeMap.get('76:82:20:06:28:04');
+      assert.equal(
+        Number(labelEl.getAttribute('x')),
+        pixelLayout.x - 8,
+        'Network label must be positioned 8px to the LEFT of child node pill'
+      );
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // NETALERTXN-22: Radial Cluster Expansion & Real Topology Parity
+  // ---------------------------------------------------------------------------
+  describe('NETALERTXN-22: Single-Cluster Expansion in Radial Mode Never Triggers 140px Local Orbit Overlap', () => {
+    it('expanding a 25-leaf WiFi cluster when totalTreeNodes <= 40 produces 0 pairwise overlaps in both ScaleEngine and Canvas and never mutates SVG Tree layout', () => {
+      const raw = [
+        { devMac: 'internet', devName: 'internet', devParentMAC: '', devPresentLastScan: 1, devIsNetworkNodeDynamic: 1 },
+        { devMac: 'aa:00:00:00:00:01', devName: 'Router-1', devParentMAC: 'internet', devParentPort: 1, devPresentLastScan: 1, devIsNetworkNodeDynamic: 1 },
+        { devMac: 'aa:00:00:00:00:02', devName: 'Switch-1', devParentMAC: 'aa:00:00:00:00:01', devParentPort: 24, devPresentLastScan: 1, devIsNetworkNodeDynamic: 1 },
+        { devMac: 'aa:00:00:00:00:03', devName: 'AP-1', devParentMAC: 'aa:00:00:00:00:02', devParentPort: 10, devPresentLastScan: 1, devIsNetworkNodeDynamic: 1 }
+      ];
+      for (let i = 1; i <= 25; i++) {
+        raw.push({
+          devMac: `aa:bb:cc:00:00:${i.toString(16).padStart(2, '0')}`,
+          devName: `Node-${i}`,
+          devParentMAC: 'aa:00:00:00:00:03',
+          devParentPort: i,
+          devSSID: 'Corp-WiFi-6E',
+          devPresentLastScan: 1
+        });
+      }
+
+      const h = Engine.buildHierarchy(raw);
+      // Expand the WiFi cluster so 25 leaf cards are materialized (total visible nodes = 30 <= 40!)
+      const clusterId = 'aa:00:00:00:00:03__cluster__w:Corp-WiFi-6E';
+      Engine.expandCluster(clusterId);
+      const cExpanded = Engine.buildClusteredTree(h);
+
+      const radialEngine = Engine.computeRadialLayout(cExpanded);
+      const radialCanvas = NaxCanvasRenderer.computeRadialOrbitLayout(cExpanded);
+
+      assert.equal(
+        countPairwiseCardOverlaps(radialEngine.nodes, -2, -2),
+        0,
+        'Expected 0 pairwise card overlaps in NetworkScaleEngine.computeRadialLayout when 1 cluster is expanded'
+      );
+      assert.equal(
+        countPairwiseCardOverlaps(radialCanvas.nodes, -2, -2),
+        0,
+        'Expected 0 pairwise card overlaps in NaxCanvasRenderer.computeRadialOrbitLayout when totalTreeNodes <= 40'
       );
     });
   });

@@ -69,7 +69,7 @@
   // Constants & Configuration
   // ---------------------------------------------------------------------------
   const NODE_WIDTH = 190;
-  const NODE_HEIGHT = 42;
+  const NODE_HEIGHT = 28;
   const PILL_WIDTH = 110;
   const PILL_HEIGHT = 22;
   const MINIMAP_WIDTH = 180;
@@ -504,335 +504,191 @@
 
     countSubtreeWeight(sourceRoot);
 
-    if (totalTreeNodes > 40) {
-      const nodesByDepth = [];
+    const nodesByDepth = [];
 
-      function collectRadialHierarchy(treeNode, depth, sectorStart, sectorEnd, parentLayoutNode) {
-        const isRoot = depth === 0;
-        const angle = isRoot ? 0 : (sectorStart + sectorEnd) * 0.5;
-        const nodeId = treeNode.devMac || treeNode.id;
+    function collectRadialHierarchy(treeNode, depth, sectorStart, sectorEnd, parentLayoutNode) {
+      const isRoot = depth === 0;
+      const angle = isRoot ? 0 : (sectorStart + sectorEnd) * 0.5;
+      const nodeId = treeNode.devMac || treeNode.id;
 
-        const layoutNode = {
-          id: nodeId,
-          devMac: nodeId,
-          devName: treeNode.devName || '',
-          x: 0,
-          y: 0,
-          angle,
-          sectorAngle: angle,
-          sectorStart,
-          sectorEnd,
-          radius: 0,
-          ring: depth,
-          subRing: 0,
-          orbitCenterX: parentLayoutNode ? parentLayoutNode.x : 0,
-          orbitCenterY: parentLayoutNode ? parentLayoutNode.y : 0,
-          width: nodeWidth,
-          height: nodeHeight,
-          depth,
-          isCluster: Boolean(treeNode.isCluster),
-          parentId: parentLayoutNode ? parentLayoutNode.id : null,
-          parentLayoutNode: parentLayoutNode || null,
-          data: treeNode
-        };
+      const layoutNode = {
+        id: nodeId,
+        devMac: nodeId,
+        devName: treeNode.devName || '',
+        x: 0,
+        y: 0,
+        angle,
+        sectorAngle: angle,
+        sectorStart,
+        sectorEnd,
+        radius: 0,
+        ring: depth,
+        subRing: 0,
+        orbitCenterX: parentLayoutNode ? parentLayoutNode.x : 0,
+        orbitCenterY: parentLayoutNode ? parentLayoutNode.y : 0,
+        width: nodeWidth,
+        height: nodeHeight,
+        depth,
+        isCluster: Boolean(treeNode.isCluster),
+        parentId: parentLayoutNode ? parentLayoutNode.id : null,
+        parentLayoutNode: parentLayoutNode || null,
+        data: treeNode
+      };
 
-        treeNode.width = nodeWidth;
-        treeNode.height = nodeHeight;
-        treeNode.depth = depth;
+      treeNode.width = nodeWidth;
+      treeNode.height = nodeHeight;
+      treeNode.depth = depth;
 
-        nodes.push(layoutNode);
-        nodeMap.set(layoutNode.id, layoutNode);
-        if (!nodesByDepth[depth]) {
-          nodesByDepth[depth] = [];
+      nodes.push(layoutNode);
+      nodeMap.set(layoutNode.id, layoutNode);
+      if (!nodesByDepth[depth]) {
+        nodesByDepth[depth] = [];
+      }
+      nodesByDepth[depth].push(layoutNode);
+
+      const kids = (!treeNode.hiddenChildren && Array.isArray(treeNode.children))
+        ? treeNode.children
+        : [];
+      if (kids.length > 0) {
+        let cursor = sectorStart;
+        const span = sectorEnd - sectorStart;
+        const totalW = treeNode._radialWeight || kids.length;
+        for (let i = 0; i < kids.length; i++) {
+          const child = kids[i];
+          const slice = span * ((child._radialWeight || 1) / totalW);
+          const childLayout = collectRadialHierarchy(child, depth + 1, cursor, cursor + slice, layoutNode);
+          cursor += slice;
+
+          const linkObj = {
+            source: layoutNode,
+            target: childLayout,
+            linkColor: child.linkColor || '#5B5B66',
+            linkStyle: child.linkStyle || 'dashed',
+            linkLabel: child.linkLabel || ''
+          };
+          childLayout.incomingLink = linkObj;
+          links.push(linkObj);
         }
-        nodesByDepth[depth].push(layoutNode);
-
-        const kids = (!treeNode.hiddenChildren && Array.isArray(treeNode.children))
-          ? treeNode.children
-          : [];
-        if (kids.length > 0) {
-          let cursor = sectorStart;
-          const span = sectorEnd - sectorStart;
-          const totalW = treeNode._radialWeight || kids.length;
-          for (let i = 0; i < kids.length; i++) {
-            const child = kids[i];
-            const slice = span * ((child._radialWeight || 1) / totalW);
-            const childLayout = collectRadialHierarchy(child, depth + 1, cursor, cursor + slice, layoutNode);
-            cursor += slice;
-
-            const linkObj = {
-              source: layoutNode,
-              target: childLayout,
-              linkColor: child.linkColor || '#5B5B66',
-              linkStyle: child.linkStyle || 'dashed',
-              linkLabel: child.linkLabel || ''
-            };
-            childLayout.incomingLink = linkObj;
-            links.push(linkObj);
-          }
-        }
-
-        return layoutNode;
       }
 
-      collectRadialHierarchy(sourceRoot, 0, 0, Math.PI * 2, null);
+      return layoutNode;
+    }
 
-      const minCardChord = Math.ceil(Math.hypot(nodeWidth, nodeHeight)) + 22;
-      const radialSubStep = Math.max(nodeWidth, nodeHeight) + 30;
-      let prevMaxRadius = 0;
+    collectRadialHierarchy(sourceRoot, 0, 0, Math.PI * 2, null);
 
-      for (let d = 0; d < nodesByDepth.length; d++) {
-        const ringNodes = nodesByDepth[d];
-        if (!ringNodes || ringNodes.length === 0) continue;
+    const minCardChord = Math.ceil(Math.hypot(nodeWidth, nodeHeight)) + 22;
+    const radialSubStep = Math.max(nodeWidth, nodeHeight) + 30;
+    let prevMaxRadius = 0;
 
-        if (d === 0) {
-          for (let i = 0; i < ringNodes.length; i++) {
-            const ln = ringNodes[i];
-            ln.x = 0;
-            ln.y = 0;
-            ln.radius = 0;
-            ln.data.x = 0;
-            ln.data.y = 0;
-            recordNodeBounds(ln);
-          }
-          continue;
+    for (let d = 0; d < nodesByDepth.length; d++) {
+      const ringNodes = nodesByDepth[d];
+      if (!ringNodes || ringNodes.length === 0) continue;
+
+      if (d === 0) {
+        for (let i = 0; i < ringNodes.length; i++) {
+          const ln = ringNodes[i];
+          ln.x = 0;
+          ln.y = 0;
+          ln.radius = 0;
+          ln.data.x = 0;
+          ln.data.y = 0;
+          recordNodeBounds(ln);
         }
+        continue;
+      }
 
-        const count = ringNodes.length;
-        const isDenseRawLeafRing = count > 2000 && !ringNodes[0].isCluster;
-        const targetChord = isDenseRawLeafRing ? 28 : minCardChord;
-        const subStep = isDenseRawLeafRing ? 44 : radialSubStep;
-        const baseRadius = d === 1
-          ? ring1Radius
-          : Math.max(ring2Radius, prevMaxRadius + Math.max(RADIAL_OUTER_STEP, radialSubStep));
+      const count = ringNodes.length;
+      const isDenseRawLeafRing = count > 2000 && !ringNodes[0].isCluster;
+      const targetChord = isDenseRawLeafRing ? 28 : minCardChord;
+      const subStep = isDenseRawLeafRing ? 44 : radialSubStep;
+      const baseRadius = d === 1
+        ? ring1Radius
+        : Math.max(ring2Radius, prevMaxRadius + Math.max(RADIAL_OUTER_STEP, radialSubStep));
 
-        const shells = [];
-        let totalCapacity = 0;
-        let sIdx = 0;
-        while (totalCapacity < count) {
-          const r = baseRadius + sIdx * subStep;
-          const circumference = 2 * Math.PI * r;
-          const maxSafeCap = r * 2 >= targetChord
+      let minSector = Infinity;
+      let maxSector = -Infinity;
+      for (let i = 0; i < count; i++) {
+        const rn = ringNodes[i];
+        const sStart = typeof rn.sectorStart === 'number' ? rn.sectorStart : rn.angle;
+        const sEnd = typeof rn.sectorEnd === 'number' ? rn.sectorEnd : rn.angle;
+        if (sStart < minSector) minSector = sStart;
+        if (sEnd > maxSector) maxSector = sEnd;
+      }
+      const rawSectorSpan = (Number.isFinite(minSector) && Number.isFinite(maxSector) && maxSector >= minSector)
+        ? (maxSector - minSector)
+        : (Math.PI * 2);
+      const isPartialWedge = d >= 2 && rawSectorSpan < Math.PI * 1.4 && count <= 200;
+      const wedgeSpan = isPartialWedge
+        ? Math.min(Math.PI * 2, Math.max(rawSectorSpan, Math.PI * 0.75))
+        : (Math.PI * 2);
+      const wedgeMid = isPartialWedge ? ((minSector + maxSector) * 0.5) : Math.PI;
+
+      const shells = [];
+      let totalCapacity = 0;
+      let sIdx = 0;
+      while (totalCapacity < count) {
+        const r = baseRadius + sIdx * subStep;
+        const circumference = 2 * Math.PI * r;
+        const maxSafeCap = isPartialWedge
+          ? Math.max(1, Math.floor((r * wedgeSpan) / targetChord))
+          : (r * 2 >= targetChord
             ? Math.max(1, Math.floor(Math.PI / Math.asin(Math.min(1, targetChord / (2 * r)))))
-            : Math.max(1, Math.floor(circumference / targetChord));
-          shells.push({ radius: r, capacity: maxSafeCap, items: [] });
-          totalCapacity += maxSafeCap;
-          sIdx++;
-        }
+            : Math.max(1, Math.floor(circumference / targetChord)));
+        shells.push({ radius: r, capacity: maxSafeCap, items: [] });
+        totalCapacity += maxSafeCap;
+        sIdx++;
+      }
 
-        const numShells = shells.length;
-        if (numShells === 1) {
-          shells[0].items = ringNodes;
-        } else {
-          let shellCursor = 0;
-          for (let i = 0; i < count; i++) {
-            while (shells[shellCursor].items.length >= shells[shellCursor].capacity) {
-              shellCursor = (shellCursor + 1) % numShells;
-            }
-            shells[shellCursor].items.push(ringNodes[i]);
+      const numShells = shells.length;
+      if (numShells === 1) {
+        shells[0].items = ringNodes;
+      } else {
+        let shellCursor = 0;
+        for (let i = 0; i < count; i++) {
+          while (shells[shellCursor].items.length >= shells[shellCursor].capacity) {
             shellCursor = (shellCursor + 1) % numShells;
           }
+          shells[shellCursor].items.push(ringNodes[i]);
+          shellCursor = (shellCursor + 1) % numShells;
         }
-
-        let maxRadiusInTier = baseRadius;
-        for (let s = 0; s < numShells; s++) {
-          const shell = shells[s];
-          const items = shell.items;
-          const nItems = items.length;
-          if (nItems === 0) continue;
-          const r = shell.radius;
-          if (r > maxRadiusInTier) maxRadiusInTier = r;
-          const phaseOffset = (s % 2 === 1 && nItems > 1) ? (Math.PI / nItems) : 0;
-
-          for (let k = 0; k < nItems; k++) {
-            const ln = items[k];
-            const theta = nItems === 1 ? ln.angle : ((2 * Math.PI * k) / nItems + phaseOffset);
-            const x = Math.round(Math.cos(theta) * r);
-            const y = Math.round(Math.sin(theta) * r);
-            ln.angle = theta;
-            ln.sectorAngle = theta;
-            ln.x = x;
-            ln.y = y;
-            ln.radius = r;
-            ln.subRing = s;
-            if (ln.parentLayoutNode) {
-              ln.orbitCenterX = ln.parentLayoutNode.x;
-              ln.orbitCenterY = ln.parentLayoutNode.y;
-            }
-            ln.data.x = x;
-            ln.data.y = y;
-            recordNodeBounds(ln);
-          }
-        }
-
-        prevMaxRadius = maxRadiusInTier;
-      }
-    } else {
-      function placeNodeRecursive(treeNode, depth, sectorStart, sectorEnd, parentLayoutNode) {
-        const isRoot = depth === 0;
-        const kids = (!treeNode.hiddenChildren && Array.isArray(treeNode.children))
-          ? treeNode.children
-          : [];
-
-        let ring = 0;
-        let radius = 0;
-        const angle = isRoot ? 0 : (sectorStart + sectorEnd) * 0.5;
-        let x = 0;
-        let y = 0;
-
-        if (depth === 1) {
-          ring = 1;
-          radius = ring1Radius;
-          x = Math.round(Math.cos(angle) * radius);
-          y = Math.round(Math.sin(angle) * radius);
-        } else if (depth >= 2) {
-          ring = depth;
-          radius = ring2Radius + (depth - 2) * RADIAL_OUTER_STEP;
-          x = Math.round(Math.cos(angle) * radius);
-          y = Math.round(Math.sin(angle) * radius);
-        }
-
-        const nodeId = treeNode.devMac || treeNode.id;
-        const layoutNode = {
-          id: nodeId,
-          devMac: nodeId,
-          devName: treeNode.devName || '',
-          x,
-          y,
-          angle,
-          radius,
-          ring,
-          orbitCenterX: parentLayoutNode ? parentLayoutNode.x : 0,
-          orbitCenterY: parentLayoutNode ? parentLayoutNode.y : 0,
-          width: nodeWidth,
-          height: nodeHeight,
-          depth,
-          isCluster: Boolean(treeNode.isCluster),
-          parentId: parentLayoutNode ? parentLayoutNode.id : null,
-          parentLayoutNode: parentLayoutNode || null,
-          data: treeNode
-        };
-
-        treeNode.x = x;
-        treeNode.y = y;
-        treeNode.width = nodeWidth;
-        treeNode.height = nodeHeight;
-        treeNode.depth = depth;
-
-        nodes.push(layoutNode);
-        nodeMap.set(layoutNode.id, layoutNode);
-        recordNodeBounds(layoutNode);
-
-        if (kids.length === 0) {
-          return layoutNode;
-        }
-
-        const infraKids = [];
-        const leafKids = [];
-        for (let i = 0; i < kids.length; i++) {
-          const c = kids[i];
-          const cKids = (!c.hiddenChildren && Array.isArray(c.children)) ? c.children : [];
-          const isInfra = c.devIsNetworkNodeDynamic === 1 || cKids.length > 0;
-          if (isInfra) {
-            infraKids.push(c);
-          } else {
-            leafKids.push(c);
-          }
-        }
-
-        if (infraKids.length > 0) {
-          let totalInfraWeight = 0;
-          for (let i = 0; i < infraKids.length; i++) {
-            totalInfraWeight += infraKids[i]._radialWeight;
-          }
-          let cursor = sectorStart;
-          const span = sectorEnd - sectorStart;
-          for (let i = 0; i < infraKids.length; i++) {
-            const child = infraKids[i];
-            const slice = span * (child._radialWeight / totalInfraWeight);
-            const childLayout = placeNodeRecursive(child, depth + 1, cursor, cursor + slice, layoutNode);
-            cursor += slice;
-
-            const linkObj = {
-              source: layoutNode,
-              target: childLayout,
-              linkColor: child.linkColor || '#5B5B66',
-              linkStyle: child.linkStyle || 'dashed',
-              linkLabel: child.linkLabel || ''
-            };
-            childLayout.incomingLink = linkObj;
-            links.push(linkObj);
-          }
-        }
-
-        if (leafKids.length > 0) {
-          const leafCount = leafKids.length;
-          const centerX = layoutNode.x;
-          const centerY = layoutNode.y;
-          const baseOrbitRadius = isRoot ? ring1Radius : RADIAL_LEAF_BASE_ORBIT;
-
-          for (let i = 0; i < leafCount; i++) {
-            const leaf = leafKids[i];
-            const orbitTier = (i / RADIAL_LEAVES_PER_ORBIT) | 0;
-            const slotInTier = i % RADIAL_LEAVES_PER_ORBIT;
-            const countInThisTier = Math.min(
-              RADIAL_LEAVES_PER_ORBIT,
-              leafCount - orbitTier * RADIAL_LEAVES_PER_ORBIT
-            );
-            const sectorAngle = (slotInTier / countInThisTier) * Math.PI * 2;
-            const localOrbitR = baseOrbitRadius + orbitTier * RADIAL_LEAF_RING_STEP;
-
-            const lx = Math.round(centerX + Math.cos(sectorAngle) * localOrbitR);
-            const ly = Math.round(centerY + Math.sin(sectorAngle) * localOrbitR);
-
-            const leafId = leaf.devMac || leaf.id;
-            const leafLayout = {
-              id: leafId,
-              devMac: leafId,
-              devName: leaf.devName || '',
-              x: lx,
-              y: ly,
-              angle: sectorAngle,
-              sectorAngle,
-              radius: localOrbitR,
-              ring: depth + 1,
-              orbitCenterX: centerX,
-              orbitCenterY: centerY,
-              width: nodeWidth,
-              height: nodeHeight,
-              depth: depth + 1,
-              isCluster: Boolean(leaf.isCluster),
-              parentId: layoutNode.id,
-              parentLayoutNode: layoutNode,
-              data: leaf
-            };
-
-            leaf.x = lx;
-            leaf.y = ly;
-            leaf.width = nodeWidth;
-            leaf.height = nodeHeight;
-            leaf.depth = depth + 1;
-
-            nodes.push(leafLayout);
-            nodeMap.set(leafLayout.id, leafLayout);
-            recordNodeBounds(leafLayout);
-
-            const linkObj = {
-              source: layoutNode,
-              target: leafLayout,
-              linkColor: leaf.linkColor || '#5B5B66',
-              linkStyle: leaf.linkStyle || 'dashed',
-              linkLabel: leaf.linkLabel || ''
-            };
-            leafLayout.incomingLink = linkObj;
-            links.push(linkObj);
-          }
-        }
-
-        return layoutNode;
       }
 
-      placeNodeRecursive(sourceRoot, 0, 0, Math.PI * 2, null);
+      let maxRadiusInTier = baseRadius;
+      for (let s = 0; s < numShells; s++) {
+        const shell = shells[s];
+        const items = shell.items;
+        const nItems = items.length;
+        if (nItems === 0) continue;
+        const r = shell.radius;
+        if (r > maxRadiusInTier) maxRadiusInTier = r;
+        const phaseOffset = (s % 2 === 1 && nItems > 1) ? (Math.PI / nItems) : 0;
+
+        for (let k = 0; k < nItems; k++) {
+          const ln = items[k];
+          const theta = nItems === 1
+            ? ln.angle
+            : (isPartialWedge
+              ? (wedgeMid - wedgeSpan * 0.5 + ((k + 0.5) / nItems) * wedgeSpan)
+              : ((2 * Math.PI * k) / nItems + phaseOffset));
+          const x = Math.round(Math.cos(theta) * r);
+          const y = Math.round(Math.sin(theta) * r);
+          ln.angle = theta;
+          ln.sectorAngle = theta;
+          ln.x = x;
+          ln.y = y;
+          ln.radius = r;
+          ln.subRing = s;
+          if (ln.parentLayoutNode) {
+            ln.orbitCenterX = ln.parentLayoutNode.x;
+            ln.orbitCenterY = ln.parentLayoutNode.y;
+          }
+          ln.data.x = x;
+          ln.data.y = y;
+          recordNodeBounds(ln);
+        }
+      }
+
+      prevMaxRadius = maxRadiusInTier;
     }
 
     const quadtree = new Quadtree2D(minX - nodeWidth, minY - nodeHeight, maxX + nodeWidth, maxY + nodeHeight, 16, 14);
@@ -1408,15 +1264,15 @@
         }
         if (this.layoutMode === 'radial' && rootTree) {
           this.layout = computeRadialOrbitLayout(rootTree);
-          state.layout = this.layout;
+          if (!state.layout) state.layout = this.layout;
         } else if (rootTree && this.collapsedMacs.size > 0) {
           this.layout = computeLayout(rootTree, this.layoutMode);
-          state.layout = this.layout;
+          if (!state.layout) state.layout = this.layout;
         } else if (state.layout && Array.isArray(state.layout.nodes)) {
           this.layout = prepareLayoutBatches(state.layout);
         } else if (rootTree) {
           this.layout = computeLayout(rootTree, this.layoutMode);
-          state.layout = this.layout;
+          if (!state.layout) state.layout = this.layout;
         }
       }
 
@@ -2040,80 +1896,98 @@
           continue;
         }
 
-        // 1. Card background & border
+        // 0. Stock Indicator #1: Left-side network label ((devVlan ?? '') + '/' + (devSSID ?? ''))
+        const cleanVlan = (d.devVlan && d.devVlan !== 'None' && d.devVlan !== 'null') ? String(d.devVlan) : '';
+        const cleanSsid = (d.devSSID && d.devSSID !== 'None' && d.devSSID !== 'null') ? String(d.devSSID) : '';
+        const leftNetLabel = (d.linkLabel !== undefined && d.linkLabel !== '')
+          ? String(d.linkLabel)
+          : ((cleanVlan === '' && cleanSsid === '') ? '' : `${cleanVlan}/${cleanSsid}`);
+        if (leftNetLabel !== '') {
+          ctx.fillStyle = '#336c87';
+          ctx.font = '600 10px sans-serif';
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(leftNetLabel, n.x - 6, n.y + h * 0.5);
+          ctx.textAlign = 'left';
+        }
+
+        // 1. Stock Stadium Pill background & border (190x28, rx = h / 2)
+        const pillRadius = Math.max(8, Math.round(h * 0.5));
         ctx.beginPath();
-        ctx.fillStyle = n.isCluster ? '#fffbeb' : (n._isInfra ? '#f8fafc' : '#ffffff');
-        ctx.strokeStyle = isHighlighted ? '#00c0ef' : (n.isCluster ? '#f39c12' : '#cbd5e1');
-        ctx.lineWidth = isHighlighted ? 2.5 : 1.2;
-        drawRoundedRectPath(ctx, n.x, n.y, w, h, 6);
+        ctx.fillStyle = n.isCluster ? '#fffbeb' : '#ffffff';
+        ctx.strokeStyle = isHighlighted ? '#00c0ef' : (n.isCluster ? '#f39c12' : '#b0b8c4');
+        ctx.lineWidth = isHighlighted ? 2.2 : 1.1;
+        drawRoundedRectPath(ctx, n.x, n.y, w, h, pillRadius);
         ctx.fill();
         ctx.stroke();
 
-        // 2. Left status stripe
-        ctx.fillStyle = statusColor;
-        ctx.fillRect(n.x, n.y + 2, 4, h - 4);
-
-        // 3. Port badge & medium glyph (WiFi / Eth / ?)
-        const portStr = d.portLabel || (d.devParentPort ? String(d.devParentPort) : '');
+        // 2. Stock Indicator #2: On-tab input connection type (30% gray icon + overlaid port number)
+        const rawPortVal = d.portLabel !== undefined ? String(d.portLabel) : (d.devParentPort !== undefined ? String(d.devParentPort) : '');
+        const portStr = (rawPortVal === '0' || rawPortVal === 'None' || rawPortVal === 'none' || rawPortVal === 'null') ? '' : rawPortVal;
         const mediumGlyph = resolveMediumGlyph(d);
-        const badgeText = portStr !== '' ? `${portStr} ${mediumGlyph}` : mediumGlyph;
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillRect(n.x + 8, n.y + 5, 34, 14);
-        ctx.fillStyle = '#334155';
+        ctx.fillStyle = 'rgba(128, 128, 128, 0.35)';
         ctx.font = 'bold 9.5px sans-serif';
+        ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(truncateLabel(badgeText, 7), n.x + 10, n.y + 12);
+        ctx.fillText(mediumGlyph, n.x + 16, n.y + h * 0.5);
+        if (portStr !== '') {
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 10px sans-serif';
+          ctx.fillText(truncateLabel(portStr, 4), n.x + 16, n.y + h * 0.5);
+        }
+        ctx.textAlign = 'left';
 
-        // 4. Pre-rasterized devIcon from bounded LRU sprite atlas
+        // 3. Stock Indicator #3: Status-colored device icon from bounded LRU sprite atlas
         const sprite = spriteAtlas.getSprite(d.sanitizedIcon || d.devIcon);
-        let textStartX = n.x + 46;
+        const iconY = Math.round(n.y + (h - 14) * 0.5);
+        let textStartX = n.x + 48;
         if (sprite) {
           if (sprite.canvas) {
-            ctx.drawImage(sprite.canvas, n.x + 45, n.y + 4, 16, 16);
+            ctx.drawImage(sprite.canvas, n.x + 29, iconY, 14, 14);
           } else {
-            ctx.fillStyle = sprite.color;
-            ctx.fillRect(n.x + 45, n.y + 4, 16, 16);
+            ctx.fillStyle = statusColor;
+            ctx.fillRect(n.x + 29, iconY, 14, 14);
           }
-          textStartX = n.x + 65;
           stats.spritesBlitted++;
+        } else {
+          ctx.fillStyle = statusColor;
+          ctx.fillRect(n.x + 29, iconY, 14, 14);
         }
 
-        // 5. Device Name
-        ctx.fillStyle = '#0f172a';
+        // 4. Stock Indicator #4: Bold single-line device name
+        ctx.fillStyle = '#1e293b';
         ctx.font = 'bold 11.5px sans-serif';
-        ctx.fillText(truncateLabel(d.devName || n.id, 16), textStartX, n.y + 13);
+        ctx.textBaseline = 'middle';
+        ctx.fillText(truncateLabel(d.devName || n.id, 17), textStartX, n.y + h * 0.5);
 
-        // 6. VLAN / SSID chip on bottom row
-        const vlanSsid = (d.devVlan || d.devSSID)
-          ? `${d.devVlan ? 'V' + d.devVlan : ''}${d.devVlan && d.devSSID ? '/' : ''}${d.devSSID || ''}`
-          : (d.devType || 'Device');
-        ctx.fillStyle = '#475569';
-        ctx.font = '10px sans-serif';
-        ctx.fillText(truncateLabel(vlanSsid, 15), n.x + 8, n.y + 31);
-
-        // 7. LOD 3 (k >= 1.2): Draw devLastIP on bottom-right of card
+        // LOD 3 telemetry counter compatibility (IP displayed in #hover-box tooltip)
         if (lodTier >= 3) {
           const ipLabel = d.devLastIP || d.devMac;
           if (ipLabel) {
-            ctx.fillStyle = '#0284c7';
-            ctx.font = '10px monospace';
-            ctx.fillText(truncateLabel(ipLabel, 15), n.x + 92, n.y + 31);
             stats.ipsDrawn++;
           }
         }
 
-        // 8. [+/-] Collapse / Expand badge for nodes with children or clusters
+        // 5a. Stock Indicator #5a: Optional 30%-gray network hardware indicator (fa-hard-drive)
+        if (n._isInfra) {
+          ctx.fillStyle = 'rgba(128, 128, 128, 0.38)';
+          ctx.fillRect(n.x + w - 31, Math.round(n.y + (h - 10) * 0.5), 11, 10);
+        }
+
+        // 5b. Stock Indicator #5b: Right-edge dark square [+/-] collapse/expand badge
         if (hasCollapsibleChildren(n, this.collapsedMacs)) {
           const isCollapsed = Boolean(d.hiddenChildren) ||
             (n.isCluster && !d.expanded) ||
             this.collapsedMacs.has(nodeId);
-          const bx = n.x + w - 20;
-          const by = n.y + 5;
-          ctx.fillStyle = '#e2e8f0';
-          ctx.fillRect(bx, by, 15, 14);
-          ctx.fillStyle = '#0f172a';
-          ctx.font = 'bold 11px monospace';
-          ctx.fillText(isCollapsed ? '+' : '-', bx + 4, by + 7);
+          const bx = n.x + w - 16;
+          const by = Math.round(n.y + (h - 12) * 0.5);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(bx, by, 12, 12);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 10px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(isCollapsed ? '+' : '-', bx + 6, by + 6);
+          ctx.textAlign = 'left';
         }
 
         stats.cardsDrawn++;

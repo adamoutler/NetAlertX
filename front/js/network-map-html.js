@@ -44,7 +44,11 @@
   const MAX_ZOOM = 2.5;
   const MACRO_ZOOM_THRESHOLD = 0.45;
   const DEFAULT_NODE_WIDTH = 190;
-  const DEFAULT_NODE_HEIGHT = 42;
+  const DEFAULT_NODE_HEIGHT = 28;
+  const NETWORK_DEVICE_TYPES = new Set([
+    'internet', 'gateway', 'firewall', 'switch', 'router', 'ap',
+    'access point', 'wlan', 'plc', 'hypervisor', 'bridge', 'repeater', 'modem'
+  ]);
 
   const ALL_CARD_DATA_ATTRS = [
     'data-node-id',
@@ -195,14 +199,23 @@
 
   function resolveMediumMeta(nodeData) {
     const ssid = sanitizeUntrustedText(nodeData.devSSID ?? '').trim();
+    const rawParentPortStr = sanitizeUntrustedText(nodeData.devParentPort ?? '').trim();
     const rawPort = nodeData.portLabel !== undefined && nodeData.portLabel !== ''
       ? sanitizeUntrustedText(nodeData.portLabel).trim()
-      : sanitizeUntrustedText(nodeData.devParentPort ?? '').trim();
+      : rawParentPortStr;
     const cleanPort = (rawPort === '0' || rawPort === 'None' || rawPort === 'none' || rawPort === 'null')
       ? ''
       : rawPort;
+    const rawParentLower = rawParentPortStr.toLowerCase();
+    const hasNumericParentPort = rawParentPortStr !== '' &&
+      rawParentLower !== 'none' &&
+      rawParentLower !== 'null' &&
+      rawParentLower !== 'undefined' &&
+      !Number.isNaN(Number(rawParentPortStr)) &&
+      Number(rawParentPortStr) >= 0;
     const portNum = cleanPort !== '' ? Number(cleanPort) : NaN;
-    const isEth = Boolean(nodeData.devIsEthernet) || (ssid === '' && Number.isFinite(portNum) && portNum > 0);
+    const isEth = Boolean(nodeData.devIsEthernet) ||
+      (ssid === '' && ((Number.isFinite(portNum) && portNum > 0) || hasNumericParentPort));
 
     if (nodeData.isCluster) {
       const cIcon = nodeData.mediumIcon || (ssid !== '' ? 'fa-wifi' : (isEth ? 'fa-ethernet' : 'fa-layer-group'));
@@ -1029,7 +1042,12 @@
     const statusMeta = resolveStatusMeta(nodeData);
     const mediumMeta = resolveMediumMeta(nodeData);
     const isCluster = Boolean(layoutNode.isCluster || nodeData.isCluster);
-    const isNetworkHw = +nodeData.devIsNetworkNodeDynamic === 1;
+    const hasExplicitNetDyn = nodeData.devIsNetworkNodeDynamic !== undefined &&
+      nodeData.devIsNetworkNodeDynamic !== null &&
+      nodeData.devIsNetworkNodeDynamic !== '';
+    const isNetworkHw = hasExplicitNetDyn
+      ? (+nodeData.devIsNetworkNodeDynamic === 1)
+      : NETWORK_DEVICE_TYPES.has(String(nodeData.devType || '').trim().toLowerCase());
     const childCount = resolveChildCount(nodeData, state);
     const isCollapsed = Boolean(nodeData.hiddenChildren || runtime.collapsedMacs.has(nodeId.toLowerCase()));
     const hasCollapsible = Boolean(nodeData.hasChildren || isCollapsed || childCount > 0 || isCluster);
@@ -1689,6 +1707,13 @@
         ? 'dotted'
         : (mediumMeta.isEthernet ? 'solid' : 'dashed');
       const geom = computeLinkGeometry(parentLayout, childLayout, layoutMode);
+      const rawVlan = sanitizeUntrustedText(childData.devVlan ?? '').trim();
+      const cleanVlan = (rawVlan !== 'None' && rawVlan !== 'null') ? rawVlan : '';
+      const rawSsid = sanitizeUntrustedText(childData.devSSID ?? '').trim();
+      const cleanSsid = (rawSsid !== 'None' && rawSsid !== 'null') ? rawSsid : '';
+      const linkLabel = (childData.linkLabel !== undefined && childData.linkLabel !== '')
+        ? String(childData.linkLabel)
+        : ((cleanVlan === '' && cleanSsid === '') ? '' : `${cleanVlan}/${cleanSsid}`);
 
       visibleLinks.push({
         sourceId: parentLayout.id,
@@ -1698,7 +1723,7 @@
         relType,
         color: relConf.color,
         dashStyle,
-        linkLabel: childData.linkLabel || '',
+        linkLabel,
         ...geom
       });
     }
@@ -1739,6 +1764,21 @@
         ctx.moveTo(lnk.x1, lnk.y1);
         ctx.bezierCurveTo(lnk.cx1, lnk.cy1, lnk.cx2, lnk.cy2, lnk.x2, lnk.y2);
         ctx.stroke();
+      }
+
+      if (runtime.zoom >= MACRO_ZOOM_THRESHOLD) {
+        ctx.setLineDash([]);
+        ctx.font = '600 10.5px sans-serif';
+        ctx.fillStyle = '#336c87';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        for (let i = 0; i < visibleLinks.length; i++) {
+          const lnk = visibleLinks[i];
+          if (lnk.linkLabel) {
+            ctx.fillText(lnk.linkLabel, lnk.target.x - 8, lnk.target.y + DEFAULT_NODE_HEIGHT * 0.5);
+          }
+        }
+        ctx.textAlign = 'left';
       }
 
       if (macroNodes.length > 0) {

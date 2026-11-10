@@ -41,13 +41,17 @@
   // Fixed-Pitch Layout & Hierarchy Constants
   // ---------------------------------------------------------------------------
   const NODE_WIDTH = 190;
-  const NODE_HEIGHT = 42;
-  const ROW_STEP = 56;
+  const NODE_HEIGHT = 28;
+  const ROW_STEP = 38;
   const COL_STEP = 270;
   const MAX_TREE_DEPTH = 64;
   const DEFAULT_CLUSTER_THRESHOLD = 24;
   const DEFAULT_BUCKET_SIZE = 25;
   const MAX_ICON_CACHE_SIZE = 4096;
+  const NETWORK_INFRA_TYPES = new Set([
+    'internet', 'gateway', 'firewall', 'switch', 'router', 'ap',
+    'access point', 'wlan', 'plc', 'hypervisor', 'bridge', 'repeater', 'modem'
+  ]);
 
   // ---------------------------------------------------------------------------
   // 1. HTML Escaping & Allowlist SVG/FontAwesome Sanitizer (REQ-SEC-XSS)
@@ -362,7 +366,7 @@
     const rawPort = d.devParentPort;
     const portLabel = normalizePortLabel(rawPort);
     const portNum = portLabel !== '' ? +portLabel : NaN;
-    const hasNumericPort = portNum > 0;
+    const hasNumericPort = portNum > 0 || rawPort === 0 || rawPort === '0';
 
     const devSSID = normalizeCleanStr(d.devSSID);
     const devVlan = normalizeCleanStr(d.devVlan);
@@ -409,6 +413,10 @@
     const devIcon = d.devIcon !== undefined && d.devIcon !== null ? String(d.devIcon) : '';
     const sanitizedIcon = decodeAndSanitizeIcon(devIcon);
     const escapedName = escapeHtml(devName);
+    const rawNetDyn = d.devIsNetworkNodeDynamic;
+    const devIsNetworkNodeDynamic = (rawNetDyn !== undefined && rawNetDyn !== null && rawNetDyn !== '')
+      ? (+rawNetDyn === 1 ? 1 : 0)
+      : (d.devType ? (NETWORK_INFRA_TYPES.has(toLowerFast(String(d.devType))) ? 1 : 0) : 0);
 
     return {
       id: devMac,
@@ -424,7 +432,7 @@
       devSite: d.devSite || '',
       devParentPort: rawPort ?? '',
       portLabel,
-      _portNum: hasNumericPort ? portNum : Infinity,
+      _portNum: portNum > 0 ? portNum : Infinity,
       _nameLower: '',
       devSSID,
       devVlan,
@@ -448,7 +456,7 @@
       statusColor: statusInfo.color,
       statusCssText: statusInfo.cssText,
       statusCssClass: statusInfo.cssClass,
-      devIsNetworkNodeDynamic: +d.devIsNetworkNodeDynamic === 1 ? 1 : 0,
+      devIsNetworkNodeDynamic,
       path: '',
       depth: 0,
       hasChildren: false,
@@ -1522,6 +1530,8 @@
         x: 0,
         y: 0,
         angle,
+        sectorStart: startAngle,
+        sectorEnd: endAngle,
         radius: 0,
         subRing: 0,
         width: nodeWidth,
@@ -1529,6 +1539,7 @@
         depth,
         isCluster: Boolean(node.isCluster),
         parentId: parentLayoutNode ? parentLayoutNode.id : null,
+        parentRef: parentLayoutNode || null,
         data: node
       };
 
@@ -1600,17 +1611,52 @@
       const subStep = isDenseUnclusteredRawTier ? 44 : radialSubStep;
       const baseRadius = d === 1 ? radiusStep : (prevMaxRadius + minTierGap);
 
-      // Build concentric shells outward from baseRadius until total circumference capacity >= count
+      if (d >= 2 && count > 1 && count <= 500) {
+        ringNodes.sort((a, b) => {
+          const pa = a.parentRef ? a.parentRef.angle : a.angle;
+          const pb = b.parentRef ? b.parentRef.angle : b.angle;
+          if (Math.abs(pa - pb) > 1e-6) return pa - pb;
+          return a.angle - b.angle;
+        });
+      }
+
+      let minSector = Infinity;
+      let maxSector = -Infinity;
+      let sumSin = 0;
+      let sumCos = 0;
+      for (let i = 0; i < count; i++) {
+        const rn = ringNodes[i];
+        const sStart = typeof rn.sectorStart === 'number' ? rn.sectorStart : rn.angle;
+        const sEnd = typeof rn.sectorEnd === 'number' ? rn.sectorEnd : rn.angle;
+        if (sStart < minSector) minSector = sStart;
+        if (sEnd > maxSector) maxSector = sEnd;
+        const refAng = rn.parentRef ? rn.parentRef.angle : rn.angle;
+        sumSin += Math.sin(refAng);
+        sumCos += Math.cos(refAng);
+      }
+      const rawSectorSpan = (Number.isFinite(minSector) && Number.isFinite(maxSector) && maxSector >= minSector)
+        ? (maxSector - minSector)
+        : (Math.PI * 2);
+      const isPartialWedge = d >= 2 && rawSectorSpan < Math.PI * 1.4 && count <= 200;
+      const wedgeSpan = isPartialWedge
+        ? Math.min(Math.PI * 2, Math.max(rawSectorSpan, Math.PI * 0.75))
+        : (Math.PI * 2);
+      let meanParentAngle = Math.atan2(sumSin, sumCos);
+      if (meanParentAngle < 0) meanParentAngle += Math.PI * 2;
+      const wedgeMid = isPartialWedge ? meanParentAngle : Math.PI;
+
+      // Build concentric shells outward from baseRadius until total capacity >= count
       const shells = [];
       let totalCapacity = 0;
       let sIdx = 0;
       while (totalCapacity < count) {
         const r = baseRadius + sIdx * subStep;
         const circumference = 2 * Math.PI * r;
-        // Use chord-safe capacity so 2 * r * sin(pi / cap) >= targetChord
-        const maxSafeCap = r * 2 >= targetChord
-          ? Math.max(1, Math.floor(Math.PI / Math.asin(Math.min(1, targetChord / (2 * r)))))
-          : Math.max(1, Math.floor(circumference / targetChord));
+        const maxSafeCap = isPartialWedge
+          ? Math.max(1, Math.floor((r * wedgeSpan) / targetChord))
+          : (r * 2 >= targetChord
+            ? Math.max(1, Math.floor(Math.PI / Math.asin(Math.min(1, targetChord / (2 * r)))))
+            : Math.max(1, Math.floor(circumference / targetChord)));
         shells.push({ radius: r, capacity: maxSafeCap, items: [] });
         totalCapacity += maxSafeCap;
         sIdx++;
@@ -1644,7 +1690,11 @@
 
         for (let k = 0; k < nItems; k++) {
           const ln = items[k];
-          const theta = nItems === 1 ? ln.angle : ((2 * Math.PI * k) / nItems + phaseOffset);
+          const theta = nItems === 1
+            ? ln.angle
+            : (isPartialWedge
+              ? (wedgeMid - wedgeSpan * 0.5 + ((k + 0.5) / nItems) * wedgeSpan)
+              : ((2 * Math.PI * k) / nItems + phaseOffset));
           const x = Math.round(Math.cos(theta) * r);
           const y = Math.round(Math.sin(theta) * r);
           ln.angle = theta;

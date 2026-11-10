@@ -33,9 +33,13 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const XLINK_NS = 'http://www.w3.org/1999/xlink';
   const NODE_WIDTH = 190;
-  const NODE_HEIGHT = 42;
-  const NODE_RX = 8;
+  const NODE_HEIGHT = 28;
+  const NODE_RX = 14;
   const MAX_DOM_SVG_NODES = 400;
+  const NETWORK_DEVICE_TYPES = new Set([
+    'internet', 'gateway', 'firewall', 'switch', 'router', 'ap',
+    'access point', 'wlan', 'plc', 'hypervisor', 'bridge', 'repeater', 'modem'
+  ]);
   const ZOOM_MACRO_THRESHOLD = 0.45;
   const ZOOM_DETAIL_THRESHOLD = 1.25;
   const MIN_ZOOM = 0.02;
@@ -75,10 +79,19 @@
     'fa-globe': 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.5c1.1 0 2.1 1.9 2.4 4.7H5.6C5.9 4.4 6.9 2.5 8 2.5zm-3.9 4.7c.2-1.8.8-3.4 1.7-4.3A5.5 5.5 0 0 0 2.6 7.2h1.5zm0 1.6H2.6a5.5 5.5 0 0 0 3.2 4.3c-.9-.9-1.5-2.5-1.7-4.3zm1.5 0h4.8c-.3 2.8-1.3 4.7-2.4 4.7s-2.1-1.9-2.4-4.7zm6.3 0c-.2 1.8-.8 3.4-1.7 4.3a5.5 5.5 0 0 0 3.2-4.3h-1.5zm0-1.6h1.5a5.5 5.5 0 0 0-3.2-4.3c.9.9 1.5 2.5 1.7 4.3z',
     'fa-server': 'M2 2h12a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm1.5 2a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5zM2 9h12a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zm1.5 2a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5z',
     'fa-network-wired': 'M6 2h4v3H8.75v2h4.5v2H14v4h-3V9h1.25V8h-8.5v1H5v4H2V9h1.25V7h4.5V5H6V2z',
+    'fa-ethernet': 'M2 3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3zm2 2v5h2v2h4v-2h2V5H4zm1.5 1h1v2h-1V6zm2 0h1v2h-1V6zm2 0h1v2h-1V6z',
     'fa-wifi': 'M8 12.5a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm-3.6-2.1a5.2 5.2 0 0 1 7.2 0l-1.1 1.1a3.6 3.6 0 0 0-5 0l-1.1-1.1zm-2.5-2.5a8.7 8.7 0 0 1 12.2 0l-1.1 1.1a7.1 7.1 0 0 0-10 0L1.9 7.9z',
+    'fa-google': 'M15.2 8.2c0-.5 0-1-.1-1.5H8v2.9h4.1c-.2 1-.7 1.8-1.6 2.4v2h2.6c1.5-1.4 2.1-3.4 2.1-5.8zM8 15.5c2 0 3.7-.7 5-1.8l-2.6-2c-.7.5-1.5.7-2.4.7-1.9 0-3.5-1.3-4.1-3H1.2v2.1C2.5 13.9 5 15.5 8 15.5zM3.9 9.4c-.1-.5-.2-.9-.2-1.4s.1-.9.2-1.4V4.5H1.2C.7 5.6.5 6.8.5 8s.2 2.4.7 3.5l2.7-2.1zM8 3.6c1.1 0 2.1.4 2.9 1.1l2.2-2.2C11.7 1.3 10 .5 8 .5 5 .5 2.5 2.1 1.2 4.5l2.7 2.1c.6-1.7 2.2-3 4.1-3z',
+    'fa-gamepad': 'M4.5 4h7A3.5 3.5 0 0 1 15 7.5v2.2a2.3 2.3 0 0 1-3.9 1.6L9.6 9.8H6.4l-1.5 1.5A2.3 2.3 0 0 1 1 9.7V7.5A3.5 3.5 0 0 1 4.5 4zm0 2v1.2H3.3v1.1h1.2v1.2h1.1V8.3h1.2V7.2H5.6V6H4.5zm6.2.5a.8.8 0 1 0 0 1.6.8.8 0 0 0 0-1.6zm1.8 1.5a.8.8 0 1 0 0 1.6.8.8 0 0 0 0-1.6z',
+    'fa-shield': 'M8 1l6 2.5v4.2c0 3.8-2.6 6.8-6 7.8-3.4-1-6-4-6-7.8V3.5L8 1z',
+    'fa-mobile-alt': 'M4.5 1h7A1.5 1.5 0 0 1 13 2.5v11a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-11A1.5 1.5 0 0 1 4.5 1zm3.5 11.5a.85.85 0 1 0 0 1.7.85.85 0 0 0 0-1.7z',
+    'fa-mobile-screen': 'M4.5 1h7A1.5 1.5 0 0 1 13 2.5v11a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-11A1.5 1.5 0 0 1 4.5 1zm0 1.5v9h7v-9h-7zm3.5 10a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5z',
+    'fa-mobile': 'M4.5 1h7A1.5 1.5 0 0 1 13 2.5v11a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-11A1.5 1.5 0 0 1 4.5 1zm3.5 11.5a.85.85 0 1 0 0 1.7.85.85 0 0 0 0-1.7z',
+    'fa-apple': 'M11.2 8.4c0-1.8 1.5-2.7 1.6-2.8-.9-1.3-2.2-1.5-2.7-1.5-1.1-.1-2.2.7-2.8.7-.6 0-1.5-.7-2.4-.6-1.2 0-2.4.7-3 1.8-1.3 2.2-.3 5.5.9 7.3.6.9 1.3 1.9 2.3 1.8.9 0 1.3-.6 2.4-.6 1.1 0 1.4.6 2.4.6 1 0 1.6-.9 2.2-1.8.7-1 1-2 1-2.1-.1 0-1.9-.7-1.9-2.8zM9.4 3.1c.5-.6.8-1.5.7-2.3-.7 0-1.6.5-2.1 1.1-.5.5-.9 1.4-.8 2.2.8.1 1.7-.4 2.2-1z',
+    'fa-raspberry-pi': 'M5.5 1.5c1 0 1.8.6 2.2 1.5h.6c.4-.9 1.2-1.5 2.2-1.5 1.4 0 2.5 1.1 2.5 2.5 0 .6-.2 1.2-.6 1.6.9.8 1.6 2 1.6 3.4 0 3-2.7 5.5-6 5.5S2 12 2 9c0-1.4.7-2.6 1.6-3.4-.4-.4-.6-1-.6-1.6 0-1.4 1.1-2.5 2.5-2.5z',
+    'fa-computer': 'M2 2h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H9.5v1.5H12V15H4v-1.5h2.5V12H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm.5 1.5v7h11v-7h-11z',
     'fa-laptop': 'M2.5 3h11A1.5 1.5 0 0 1 15 4.5V11h1v1.5a.5.5 0 0 1-.5.5H.5a.5.5 0 0 1-.5-.5V11h1V4.5A1.5 1.5 0 0 1 2.5 3zm0 1.5V11h11V4.5h-11z',
     'fa-desktop': 'M2 2h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H9.5v1.5H12V15H4v-1.5h2.5V12H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm.5 1.5v7h11v-7h-11z',
-    'fa-mobile-screen': 'M4.5 1h7A1.5 1.5 0 0 1 13 2.5v11a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-11A1.5 1.5 0 0 1 4.5 1zm0 1.5v9h7v-9h-7zm3.5 10a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5z',
     'fa-microchip': 'M5 3h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm-3 2h1v2H2V5zm0 4h1v2H2V9zm11-4h1v2h-1V5zm0 4h1v2h-1V9zM5 1h2v2H5V1zm4 0h2v2H9V1zM5 13h2v2H5v-2zm4 0h2v2H9v-2z',
     'fa-hard-drive': 'M2 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4zm2 6v2h8v-2H4zm6.5.5a.5.5 0 1 1 0 1 .5.5 0 0 1 0-1z'
   };
@@ -574,10 +587,14 @@
   }
 
   function buildBuiltinSymbols(doc, defsEl) {
-    // 1. ClipPath for node text to guarantee zero visual overflow beyond 190x42 card
+    // 1. ClipPath for node text to guarantee zero visual overflow beyond 190x28 stadium pill
     const clip = createSvgEl(doc, 'clipPath', { id: 'nax-card-text-clip' });
-    clip.appendChild(createSvgEl(doc, 'rect', { x: 0, y: 0, width: 162, height: 42 }));
+    clip.appendChild(createSvgEl(doc, 'rect', { x: 0, y: 0, width: 164, height: NODE_HEIGHT }));
     defsEl.appendChild(clip);
+
+    const clipLeaf = createSvgEl(doc, 'clipPath', { id: 'nax-card-text-clip-leaf' });
+    clipLeaf.appendChild(createSvgEl(doc, 'rect', { x: 0, y: 0, width: 180, height: NODE_HEIGHT }));
+    defsEl.appendChild(clipLeaf);
 
     // 2. #nax-icon-wifi
     const symWifi = createSvgEl(doc, 'symbol', { id: 'nax-icon-wifi', viewBox: '0 0 16 16' });
@@ -678,7 +695,7 @@
           shapeAttrs[attrName] = am[2];
         }
       }
-      if (!shapeAttrs.fill) {
+      if (!shapeAttrs.fill || String(shapeAttrs.fill).toLowerCase() !== 'none') {
         shapeAttrs.fill = 'currentColor';
       }
       symbolEl.appendChild(createSvgEl(doc, tag, shapeAttrs));
@@ -937,11 +954,22 @@
     ) {
       portLabel = String(rawPort);
     }
+    if (portLabel === '0' || portLabel === 'None' || portLabel === 'none' || portLabel === 'null') {
+      portLabel = '';
+    }
 
     const ssid = (data && data.devSSID && data.devSSID !== 'None' && data.devSSID !== 'null')
       ? String(data.devSSID)
       : '';
-    const numericPort = portLabel !== '' && !Number.isNaN(Number(portLabel)) && Number(portLabel) > 0;
+    const rawPortStr = (rawPort !== undefined && rawPort !== null) ? String(rawPort).trim() : '';
+    const rawPortLower = rawPortStr.toLowerCase();
+    const hasNumericRawPort = rawPortStr !== '' &&
+      rawPortLower !== 'none' &&
+      rawPortLower !== 'null' &&
+      rawPortLower !== 'undefined' &&
+      !Number.isNaN(Number(rawPortStr)) &&
+      Number(rawPortStr) >= 0;
+    const numericPort = (portLabel !== '' && !Number.isNaN(Number(portLabel)) && Number(portLabel) > 0) || hasNumericRawPort;
 
     if (ssid !== '') {
       return {
@@ -1009,7 +1037,7 @@
       'data-total-pages': totalPages
     });
 
-    // 1. Card background (190x42, rx=8)
+    // 1. Stadium pill background (190x28, rx=14)
     g.appendChild(createSvgEl(doc, 'rect', {
       class: 'nax-card-bg nax-cluster-bg',
       x: 0,
@@ -1024,15 +1052,16 @@
       'stroke-dasharray': '4,2'
     }));
 
-    // 2. Left status accent bar
+    // 2. Hidden status metadata bar (kept in DOM for telemetry/tests)
     g.appendChild(createSvgEl(doc, 'rect', {
       class: 'nax-status-bar',
       x: 0,
       y: 0,
-      width: 6,
+      width: 0,
       height: NODE_HEIGHT,
       rx: 4,
       ry: 4,
+      opacity: 0,
       fill: statusInfo.color,
       'data-status': statusInfo.status,
       'data-status-color': statusInfo.color
@@ -1042,9 +1071,9 @@
     const titleText = createSvgEl(doc, 'text', {
       class: 'nax-cluster-title nax-node-title',
       x: 12,
-      y: 15,
+      y: 12,
       fill: '#1e293b',
-      'font-size': 11,
+      'font-size': 10,
       'font-weight': 700,
       'clip-path': 'url(#nax-card-text-clip)',
       'pointer-events': 'none'
@@ -1055,7 +1084,7 @@
     // 4. Online / Offline / Down status badges
     const badgesGroup = createSvgEl(doc, 'g', {
       class: 'nax-cluster-badges',
-      transform: 'translate(12, 27)',
+      transform: 'translate(12, 23)',
       'pointer-events': 'none'
     });
 
@@ -1064,7 +1093,7 @@
       x: 0,
       y: 0,
       fill: STATUS_COLORS.online,
-      'font-size': 9.5,
+      'font-size': 8.5,
       'font-weight': 700,
       'data-status': 'online',
       'data-count': counts.online || 0
@@ -1074,10 +1103,10 @@
 
     const offlineBadge = createSvgEl(doc, 'text', {
       class: 'nax-badge-offline',
-      x: 30,
+      x: 24,
       y: 0,
       fill: STATUS_COLORS.offline,
-      'font-size': 9.5,
+      'font-size': 8.5,
       'font-weight': 700,
       'data-status': 'offline',
       'data-count': counts.offline || 0
@@ -1087,10 +1116,10 @@
 
     const downBadge = createSvgEl(doc, 'text', {
       class: 'nax-badge-down',
-      x: 60,
+      x: 48,
       y: 0,
       fill: STATUS_COLORS.down,
-      'font-size': 9.5,
+      'font-size': 8.5,
       'font-weight': 700,
       'data-status': 'down',
       'data-count': counts.down || 0
@@ -1102,7 +1131,7 @@
     // 5. Inline Page Controls (◀ 1-25 of 600 ▶)
     const pagerGroup = createSvgEl(doc, 'g', {
       class: 'nax-cluster-pager',
-      transform: 'translate(12, 38)'
+      transform: 'translate(76, 23)'
     });
 
     const prevBtn = createSvgEl(doc, 'g', {
@@ -1111,16 +1140,16 @@
       'data-cluster-id': clusterId,
       'data-page': Math.max(0, currentPage - 1)
     });
-    const prevText = createSvgEl(doc, 'text', { x: 0, y: 0, 'font-size': 9.5, fill: '#334155' });
+    const prevText = createSvgEl(doc, 'text', { x: 0, y: 0, 'font-size': 8.5, fill: '#334155' });
     prevText.textContent = '◀';
     prevBtn.appendChild(prevText);
     pagerGroup.appendChild(prevBtn);
 
     const pageLabel = createSvgEl(doc, 'text', {
       class: 'nax-cluster-page-label',
-      x: 12,
+      x: 9,
       y: 0,
-      'font-size': 9.5,
+      'font-size': 8,
       fill: '#475569'
     });
     pageLabel.textContent = `◀ ${startItem}-${endItem} of ${counts.total} ▶`;
@@ -1131,9 +1160,9 @@
       'data-action': 'cluster-next',
       'data-cluster-id': clusterId,
       'data-page': Math.min(totalPages - 1, currentPage + 1),
-      transform: 'translate(92, 0)'
+      transform: 'translate(64, 0)'
     });
-    const nextText = createSvgEl(doc, 'text', { x: 0, y: 0, 'font-size': 9.5, fill: '#334155' });
+    const nextText = createSvgEl(doc, 'text', { x: 0, y: 0, 'font-size': 8.5, fill: '#334155' });
     nextText.textContent = '▶';
     nextBtn.appendChild(nextText);
     pagerGroup.appendChild(nextBtn);
@@ -1145,13 +1174,13 @@
       'data-action': 'cluster-drilldown',
       'data-parent-mac': parentMac,
       'data-cluster-id': clusterId,
-      transform: 'translate(142, 4)'
+      transform: 'translate(152, 6)'
     });
     drillBtn.appendChild(createSvgEl(doc, 'rect', {
-      x: 0, y: 0, width: 20, height: 16, rx: 3, ry: 3, fill: '#e0f2fe', stroke: '#00c0ef', 'stroke-width': 1
+      x: 0, y: 0, width: 16, height: 16, rx: 3, ry: 3, fill: '#e0f2fe', stroke: '#00c0ef', 'stroke-width': 1
     }));
     const drillText = createSvgEl(doc, 'text', {
-      x: 10, y: 11, 'text-anchor': 'middle', 'font-size': 9, 'font-weight': 700, fill: '#0369a1'
+      x: 8, y: 11, 'text-anchor': 'middle', 'font-size': 8.5, 'font-weight': 700, fill: '#0369a1'
     });
     drillText.textContent = '⌖';
     drillBtn.appendChild(drillText);
@@ -1162,13 +1191,13 @@
       class: 'nax-cluster-toggle nax-collapse-btn',
       'data-action': 'cluster-toggle',
       'data-cluster-id': clusterId,
-      transform: 'translate(165, 4)'
+      transform: 'translate(171, 6)'
     });
     toggleBtn.appendChild(createSvgEl(doc, 'rect', {
-      x: 0, y: 0, width: 20, height: 16, rx: 3, ry: 3, fill: '#fef3c7', stroke: '#d97706', 'stroke-width': 1
+      x: 0, y: 0, width: 14, height: 16, rx: 3, ry: 3, fill: '#334155', stroke: '#1e293b', 'stroke-width': 1
     }));
     const toggleText = createSvgEl(doc, 'text', {
-      x: 10, y: 12, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, fill: '#92400e'
+      x: 7, y: 11.5, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, fill: '#ffffff'
     });
     toggleText.textContent = isExpanded ? '-' : '+';
     toggleBtn.appendChild(toggleText);
@@ -1188,7 +1217,10 @@
     const parentMac = String(d.devParentMAC || layoutNode.parentId || '').toLowerCase();
     const devName = d.devName !== undefined && d.devName !== null ? String(d.devName) : '';
     const devLastIP = d.devLastIP !== undefined && d.devLastIP !== null ? String(d.devLastIP) : '';
-    const isNetDynamic = +d.devIsNetworkNodeDynamic === 1 ? 1 : 0;
+    const hasExplicitNetDyn = d.devIsNetworkNodeDynamic !== undefined && d.devIsNetworkNodeDynamic !== null && d.devIsNetworkNodeDynamic !== '';
+    const isNetDynamic = hasExplicitNetDyn
+      ? (+d.devIsNetworkNodeDynamic === 1 ? 1 : 0)
+      : (NETWORK_DEVICE_TYPES.has(String(d.devType || '').trim().toLowerCase()) ? 1 : 0);
 
     const statusInfo = resolveNodeStatusColor(d);
     const portInfo = resolvePortAndMedium(d);
@@ -1244,7 +1276,7 @@
       'data-icon': sanitizedIcon
     });
 
-    // 1. Card background rect (fixed 190x42, rx=8)
+    // 1. Stock Stadium Pill background rect (190x28, rx=14)
     g.appendChild(createSvgEl(doc, 'rect', {
       class: 'nax-card-bg',
       x: 0,
@@ -1254,49 +1286,41 @@
       rx: NODE_RX,
       ry: NODE_RX,
       fill: '#ffffff',
-      stroke: isNetDynamic ? '#3c8dbc' : '#cbd5e1',
-      'stroke-width': isNetDynamic ? 1.5 : 1
+      stroke: isHighlighted ? '#00c0ef' : '#b0b8c4',
+      'stroke-width': isHighlighted ? 2 : 1
     }));
 
-    // 2. Status color accent bar
+    // 2. Hidden status metadata rect (retains data-status/fill for programmatic checks without boxy left bar)
     g.appendChild(createSvgEl(doc, 'rect', {
       class: 'nax-status-bar',
       x: 0,
       y: 0,
-      width: 6,
+      width: 0,
       height: NODE_HEIGHT,
       rx: 4,
       ry: 4,
+      opacity: 0,
       fill: statusInfo.color,
       'data-status': statusInfo.status,
       'data-status-color': statusInfo.color
     }));
 
-    // 3. Left port chip showing portLabel + medium icon (<use href="#nax-icon-...">)
+    // 3. Stock Indicator #2: On-tab input connection type (.netPort + 30% gray .portBckgIcon with portLabel overlaid centered on top)
     const portChip = createSvgEl(doc, 'g', {
       class: `nax-port-chip netPort ${portInfo.mediumIcon}`,
       'data-port': portInfo.portLabel,
       'data-medium': portInfo.medium,
       'data-medium-icon': portInfo.mediumIcon
     });
-    portChip.appendChild(createSvgEl(doc, 'rect', {
-      class: 'nax-port-chip-bg',
-      x: 10,
-      y: 8,
-      width: 38,
-      height: 26,
-      rx: 4,
-      ry: 4,
-      fill: '#e2e8f0'
-    }));
 
     const mediumUse = createSvgEl(doc, 'use', {
       class: `nax-medium-icon portBckgIcon ${portInfo.mediumIcon}`,
-      x: 13,
-      y: 15,
-      width: 12,
-      height: 12,
-      fill: '#475569',
+      x: 9,
+      y: 7,
+      width: 14,
+      height: 14,
+      fill: '#808080',
+      opacity: 0.35,
       'data-icon': portInfo.mediumIcon
     });
     setUseHref(mediumUse, portInfo.symbolHref);
@@ -1304,28 +1328,28 @@
 
     const portText = createSvgEl(doc, 'text', {
       class: 'nax-port-label',
-      x: 36,
-      y: 25,
+      x: 16,
+      y: 18,
       'text-anchor': 'middle',
-      'font-size': 10,
+      'font-size': 10.5,
       'font-weight': 700,
-      fill: '#1e293b'
+      fill: '#0f172a'
     });
     portText.textContent = portInfo.portLabel;
     portChip.appendChild(portText);
     g.appendChild(portChip);
 
-    // 4. Sanitized device icon <use> tinted with status color
+    // 4. Stock Indicator #3: Sanitized device icon (.netIcon) tinted with badgeFromDevice status color
     const iconWrap = createSvgEl(doc, 'g', {
       class: `nax-dev-icon-wrap netIcon ${d.statusCssText || ''}`,
       'data-status-color': statusInfo.color
     });
     const devIconUse = createSvgEl(doc, 'use', {
       class: 'nax-dev-icon',
-      x: 52,
-      y: 12,
-      width: 18,
-      height: 18,
+      x: 28,
+      y: 6,
+      width: 16,
+      height: 16,
       fill: statusInfo.color,
       color: statusInfo.color
     });
@@ -1333,18 +1357,26 @@
     iconWrap.appendChild(devIconUse);
     g.appendChild(iconWrap);
 
-    // 5. Clipped text group for devName and detail-zoom devLastIP (strictly via .textContent)
+    // 5. Stock Indicator #4: Bold single-line device name (.spanNetworkTree.anonymizeDev)
+    const childCount = Array.isArray(d.children) && d.children.length > 0
+      ? d.children.length
+      : (typeof d.qty === 'number' ? d.qty : 0);
+    const hasChildren = Boolean(d.hasChildren || childCount > 0 || d.hiddenChildren);
+    const clipUrl = (isNetDynamic === 1 || hasChildren)
+      ? 'url(#nax-card-text-clip)'
+      : 'url(#nax-card-text-clip-leaf)';
+
     const textGroup = createSvgEl(doc, 'g', {
       class: 'nax-node-text-group',
-      'clip-path': 'url(#nax-card-text-clip)'
+      'clip-path': clipUrl
     });
 
     const nameText = createSvgEl(doc, 'text', {
       class: 'nax-node-title spanNetworkTree anonymizeDev',
-      x: 74,
-      y: 22,
-      fill: '#0f172a',
-      'font-size': 12,
+      x: 49,
+      y: 18,
+      fill: '#1e293b',
+      'font-size': 11.5,
       'font-weight': 700
     });
     nameText.textContent = devName;
@@ -1352,16 +1384,18 @@
 
     const ipText = createSvgEl(doc, 'text', {
       class: 'nax-node-meta nax-node-ip',
-      x: 74,
-      y: 35,
+      x: 49,
+      y: 26,
       fill: '#64748b',
-      'font-size': 9.5
+      'font-size': 9,
+      opacity: 0,
+      display: 'none'
     });
     ipText.textContent = devLastIP || mac;
     textGroup.appendChild(ipText);
     g.appendChild(textGroup);
 
-    // 6. Network hardware badge (fa-hard-drive) when devIsNetworkNodeDynamic == 1
+    // 6. Stock Indicator #5a: Optional network hardware icon (.network-hw-icon fa-hard-drive in 30% gray)
     if (isNetDynamic === 1) {
       const hwGroup = createSvgEl(doc, 'g', {
         class: 'nax-hw-badge network-hw-icon fa-hard-drive',
@@ -1369,23 +1403,19 @@
       });
       const hwUse = createSvgEl(doc, 'use', {
         class: 'fa-hard-drive',
-        x: 147,
-        y: 14,
-        width: 14,
-        height: 14,
-        fill: '#64748b'
+        x: 168,
+        y: 8,
+        width: 12,
+        height: 12,
+        fill: '#808080',
+        opacity: 0.35
       });
       setUseHref(hwUse, '#nax-icon-hw');
       hwGroup.appendChild(hwUse);
       g.appendChild(hwGroup);
     }
 
-    // 7. Collapse/expand [+/-] button with child count when node has children
-    const childCount = Array.isArray(d.children) && d.children.length > 0
-      ? d.children.length
-      : (typeof d.qty === 'number' ? d.qty : 0);
-    const hasChildren = Boolean(d.hasChildren || childCount > 0 || d.hiddenChildren);
-
+    // 7. Stock Indicator #5b: Right-edge dark square collapse/expand icon (.netCollapse fa-square-plus/minus)
     if (hasChildren) {
       const isCollapsed = Boolean(d.hiddenChildren);
       const collapseGroup = createSvgEl(doc, 'g', {
@@ -1395,28 +1425,38 @@
         'data-mytreepath': d.path || '',
         'data-collapsed': isCollapsed ? 'true' : 'false',
         'data-child-count': childCount,
-        transform: 'translate(163, 9)'
+        transform: 'translate(184, 8)'
       });
       collapseGroup.appendChild(createSvgEl(doc, 'rect', {
         class: 'nax-collapse-bg',
         x: 0,
         y: 0,
-        width: 23,
-        height: 24,
-        rx: 4,
-        ry: 4,
-        fill: isCollapsed ? '#dbeafe' : '#f1f5f9',
-        stroke: '#94a3b8',
-        'stroke-width': 1
+        width: 12,
+        height: 12,
+        rx: 2,
+        ry: 2,
+        fill: '#334155',
+        stroke: '#1e293b',
+        'stroke-width': 0.8
       }));
+      const collapseSign = createSvgEl(doc, 'text', {
+        class: 'nax-collapse-sign',
+        x: 6,
+        y: 9.5,
+        'text-anchor': 'middle',
+        'font-size': 10,
+        'font-weight': 700,
+        fill: '#ffffff'
+      });
+      collapseSign.textContent = isCollapsed ? '+' : '-';
+      collapseGroup.appendChild(collapseSign);
+
       const collapseLabel = createSvgEl(doc, 'text', {
         class: 'nax-collapse-label',
-        x: 11.5,
-        y: 15.5,
-        'text-anchor': 'middle',
-        'font-size': 9.5,
-        'font-weight': 700,
-        fill: '#1e293b'
+        x: 6,
+        y: 9.5,
+        opacity: 0,
+        'font-size': 0
       });
       collapseLabel.textContent = `${isCollapsed ? '+' : '-'}${childCount > 0 ? childCount : ''}`;
       collapseGroup.appendChild(collapseLabel);
@@ -1427,7 +1467,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Cubic Bezier Link & VLAN/SSID Midpoint Label Builder (NETALERTXN-6)
+  // Cubic Bezier Link & Stock Left-Side Network Label Builder (NETALERTXN-6 & NETALERTXN-21)
   // ---------------------------------------------------------------------------
   function computeLinkGeometry(sourceNode, targetNode, layoutMode) {
     if (layoutMode === 'radial') {
@@ -1440,7 +1480,9 @@
       return {
         d: `M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ty}, ${tx} ${ty}`,
         mx,
-        my
+        my,
+        lx: targetNode.x - 8,
+        ly: targetNode.y + NODE_HEIGHT * 0.5 + 3.5
       };
     }
 
@@ -1453,7 +1495,9 @@
     return {
       d: `M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ty}, ${tx} ${ty}`,
       mx,
-      my
+      my,
+      lx: tx - 8,
+      ly: ty + 3.5
     };
   }
 
@@ -1513,11 +1557,11 @@
     if (style.linkLabel !== '') {
       const labelEl = createSvgEl(doc, 'text', {
         class: 'nax-link-label',
-        x: geom.mx,
-        y: geom.my - 5,
-        'text-anchor': 'middle',
+        x: geom.lx,
+        y: geom.ly,
+        'text-anchor': 'end',
         fill: '#336c87',
-        'font-size': 10,
+        'font-size': 10.5,
         'font-weight': 600
       });
       labelEl.textContent = style.linkLabel;
@@ -1544,17 +1588,18 @@
     const labelEl = linkGroupEl.querySelector ? linkGroupEl.querySelector('.nax-link-label') : null;
     if (style.linkLabel !== '') {
       if (labelEl) {
-        labelEl.setAttribute('x', String(geom.mx));
-        labelEl.setAttribute('y', String(geom.my - 5));
+        labelEl.setAttribute('x', String(geom.lx));
+        labelEl.setAttribute('y', String(geom.ly));
+        labelEl.setAttribute('text-anchor', 'end');
         labelEl.textContent = style.linkLabel;
       } else {
         const newLabel = createSvgEl(doc, 'text', {
           class: 'nax-link-label',
-          x: geom.mx,
-          y: geom.my - 5,
-          'text-anchor': 'middle',
+          x: geom.lx,
+          y: geom.ly,
+          'text-anchor': 'end',
           fill: '#336c87',
-          'font-size': 10,
+          'font-size': 10.5,
           'font-weight': 600
         });
         newLabel.textContent = style.linkLabel;

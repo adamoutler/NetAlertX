@@ -285,9 +285,17 @@
     const relConf = resolveRelationshipColorConf(relType);
     const rawSsid = cleanField(childNode.devSSID);
     const rawPort = cleanField(childNode.portLabel !== undefined && !childNode.isCluster ? childNode.portLabel : childNode.devParentPort);
+    const rawParentPortStr = childNode.devParentPort !== undefined && childNode.devParentPort !== null ? String(childNode.devParentPort).trim() : '';
+    const rawParentPortLower = rawParentPortStr.toLowerCase();
+    const hasNumericZeroOrPositivePort = rawParentPortStr !== '' &&
+      rawParentPortLower !== 'none' &&
+      rawParentPortLower !== 'null' &&
+      rawParentPortLower !== 'undefined' &&
+      !Number.isNaN(Number(rawParentPortStr)) &&
+      Number(rawParentPortStr) >= 0;
     const rawVlan = cleanField(childNode.devVlan);
-    const hasNumericPort = rawPort !== '' && !Number.isNaN(Number(rawPort)) && Number(rawPort) > 0;
-    const isEthernet = Boolean(childNode.devIsEthernet) || hasNumericPort;
+    const hasNumericPort = (rawPort !== '' && !Number.isNaN(Number(rawPort)) && Number(rawPort) > 0) || hasNumericZeroOrPositivePort;
+    const isEthernet = Boolean(childNode.devIsEthernet) || (rawSsid === '' && hasNumericPort);
 
     let operator = '-->';
     let edgeLabel = '';
@@ -1206,14 +1214,13 @@
       );
 
       if (e.label) {
-        const labelY = Math.round((y1 + y2) * 0.5) - 6;
         const safeEdgeText = escapeHtml(e.label);
-        const pillWidth = Math.max(46, Math.min(180, e.label.length * 6.5 + 14));
-        const pillX = Math.round(midX - pillWidth * 0.5);
+        const pillWidth = Math.max(46, Math.min(180, e.label.length * 6.5 + 12));
+        const pillX = Math.max(x1 + 4, Math.round(x2 - pillWidth - 8));
         edgeLabelsHtml.push(
-          `<g class="edgeLabel" data-edge-index="${e.index}" transform="translate(${pillX}, ${labelY - 12})">` +
-          `<rect x="0" y="0" width="${Math.round(pillWidth)}" height="18" rx="4" ry="4" fill="#ffffff" fill-opacity="0.92" stroke="${escapeHtml(e.color)}" stroke-width="1" />` +
-          `<text x="${Math.round(pillWidth * 0.5)}" y="13" text-anchor="middle" font-family="sans-serif" font-size="10.5" font-weight="600" fill="#1e293b">${safeEdgeText}</text>` +
+          `<g class="edgeLabel" data-edge-index="${e.index}" transform="translate(${pillX}, ${y2 - 9})">` +
+          `<rect x="0" y="0" width="${Math.round(pillWidth)}" height="18" rx="9" ry="9" fill="#ffffff" fill-opacity="0.92" stroke="${escapeHtml(e.color)}" stroke-width="0.8" />` +
+          `<text x="${Math.round(pillWidth * 0.5)}" y="13" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="600" fill="#336c87">${safeEdgeText}</text>` +
           `</g>`
         );
       }
@@ -1226,7 +1233,7 @@
         ? STATUS_STYLE_PALETTE.highlighted
         : (STATUS_STYLE_PALETTE[n.statusClass] || STATUS_STYLE_PALETTE.offline);
       const dashAttr = palette.dash ? ` stroke-dasharray="${palette.dash}"` : '';
-      const rx = n.isCluster ? 12 : 5;
+      const rx = Math.round(n.height * 0.5);
       const clsList = [
         'node',
         n.statusClass,
@@ -1257,8 +1264,9 @@
         `data-sleeping="${n.devIsSleeping}" ` +
         `data-archived="${n.devIsArchived}" ` +
         `transform="translate(${n.x}, ${n.y})">` +
-        `<rect class="basic label-container" x="0" y="0" width="${n.width}" height="${n.height}" rx="${rx}" ry="${rx}" fill="${palette.fill}" stroke="${palette.stroke}" stroke-width="${palette.strokeWidth}"${dashAttr} />` +
-        `<text class="nodeLabel" x="10" y="23" font-family="sans-serif" font-size="11.5" font-weight="600" fill="${palette.textColor}">${escapeHtml(n.label)}</text>` +
+        `<rect class="basic label-container" x="0" y="0" width="${n.width}" height="${n.height}" rx="${rx}" ry="${rx}" fill="#ffffff" stroke="${palette.stroke}" stroke-width="${palette.strokeWidth}"${dashAttr} />` +
+        `<circle cx="14" cy="${Math.round(n.height * 0.5)}" r="4.5" fill="${palette.stroke}" />` +
+        `<text class="nodeLabel" x="25" y="23" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e293b">${escapeHtml(n.label)}</text>` +
         `</g>`
       );
     }

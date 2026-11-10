@@ -1,0 +1,15 @@
+{
+  "ticket": "NETALERTXN-22",
+  "treeExpandedMetrics": {
+    "mountedNodes": 113,
+    "overlaps": 0
+  },
+  "radialExpandedMetrics": {
+    "mountedNodes": 115,
+    "overlaps": 0
+  },
+  "afterTabSwitchMetrics": {
+    "mountedNodes": 35,
+    "overlaps": 0
+  }
+}

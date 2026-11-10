@@ -163,16 +163,16 @@
 <script src="lib/treeviz/treeviz.iife.js"></script>
 
 <!-- Network Topology Scale Engine, Host Shell & Renderer Plugins -->
-<script src="js/network-scale-engine.js"></script>
-<script src="js/network-map-host.js"></script>
-<script src="js/network-map-svg.js"></script>
-<script src="js/network-map-mermaid.js"></script>
-<script src="js/network-map-html.js"></script>
-<script src="js/network-map-canvas.js"></script>
+<script src="js/network-scale-engine.js?v=<?= @filemtime(__DIR__ . '/js/network-scale-engine.js') ?: time() ?>"></script>
+<script src="js/network-map-host.js?v=<?= @filemtime(__DIR__ . '/js/network-map-host.js') ?: time() ?>"></script>
+<script src="js/network-map-svg.js?v=<?= @filemtime(__DIR__ . '/js/network-map-svg.js') ?: time() ?>"></script>
+<script src="js/network-map-mermaid.js?v=<?= @filemtime(__DIR__ . '/js/network-map-mermaid.js') ?: time() ?>"></script>
+<script src="js/network-map-html.js?v=<?= @filemtime(__DIR__ . '/js/network-map-html.js') ?: time() ?>"></script>
+<script src="js/network-map-canvas.js?v=<?= @filemtime(__DIR__ . '/js/network-map-canvas.js') ?: time() ?>"></script>
 
 <!-- Network Topology JavaScript Modules -->
-<script defer src="js/network-api.js"></script>
-<script defer src="js/network-tree.js"></script>
-<script defer src="js/network-tabs.js"></script>
-<script defer src="js/network-events.js"></script>
-<script defer src="js/network-init.js"></script>
+<script defer src="js/network-api.js?v=<?= @filemtime(__DIR__ . '/js/network-api.js') ?: time() ?>"></script>
+<script defer src="js/network-tree.js?v=<?= @filemtime(__DIR__ . '/js/network-tree.js') ?: time() ?>"></script>
+<script defer src="js/network-tabs.js?v=<?= @filemtime(__DIR__ . '/js/network-tabs.js') ?: time() ?>"></script>
+<script defer src="js/network-events.js?v=<?= @filemtime(__DIR__ . '/js/network-events.js') ?: time() ?>"></script>
+<script defer src="js/network-init.js?v=<?= @filemtime(__DIR__ . '/js/network-init.js') ?: time() ?>"></script>

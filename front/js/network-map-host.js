@@ -663,8 +663,15 @@
     writeCache(resolvedCacheKeys.ACTIVE_MAP_RENDERER, safeId);
     updateToolbarDom();
 
-    if (!state.layout && state.rawDevices.length > 0) {
-      rebuildPipeline();
+    const engine = getScaleEngine();
+    if ((!state.layout && state.rawDevices.length > 0) || (engine && state.clusteredTree)) {
+      if (engine && state.clusteredTree) {
+        state.layout = state.layoutMode === 'radial'
+          ? engine.computeRadialLayout(state.clusteredTree)
+          : engine.computeTreeLayout(state.clusteredTree);
+      } else {
+        rebuildPipeline();
+      }
     }
     mountAndRenderActivePlugin();
     return safeId;
