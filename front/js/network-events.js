@@ -1,135 +1,181 @@
 // network-events.js
-// Event handlers and tree node click interactions
+// Event handlers, reactive in-memory filter bindings, and tree node click interactions
+
+const _naxEventsGlobal = (typeof window !== 'undefined') ? window : globalThis;
 
 /**
  * Handle network node click - select correct tab and scroll to appropriate content
  * @param {HTMLElement} el - The clicked element
  */
-function handleNodeClick(el)
-{
+function handleNodeClick(el) {
+  if (typeof $ !== 'function' || !el) return;
 
-  isNetworkDevice = $(el).data("devisnetworknodedynamic") == 1;
-  targetTabMAC = ""
-  thisDevMac= $(el).data("mac");
+  const isNetworkDevice = $(el).data("devisnetworknodedynamic") == 1 ||
+    $(el).attr("data-devIsNetworkNodeDynamic") == "1" ||
+    $(el).attr("data-devisnetworknodedynamic") == "1";
+  const thisDevMac = String($(el).data("mac") || $(el).attr("data-mac") || "").toLowerCase();
+  const parentMac = String($(el).data("parentmac") || $(el).attr("data-parentMac") || $(el).attr("data-parentmac") || "").toLowerCase();
+  const targetTabMAC = isNetworkDevice ? thisDevMac : parentMac;
 
-  if (isNetworkDevice == false)
-  {
-    targetTabMAC = $(el).data("parentmac");
-  } else
-  {
-    targetTabMAC = thisDevMac;
+  if (typeof _naxEventsGlobal.NaxMapHost !== 'undefined' && _naxEventsGlobal.NaxMapHost && thisDevMac) {
+    _naxEventsGlobal.NaxMapHost.highlightNode(thisDevMac);
   }
 
-  var targetTab = $(`a[data-mytabmac="${targetTabMAC}"]`);
+  if (typeof ensureNetworkTabLoaded === 'function' && targetTabMAC) {
+    ensureNetworkTabLoaded(targetTabMAC);
+  }
+
+  const targetTab = $(`a[data-mytabmac="${targetTabMAC}"]`);
 
   if (targetTab.length) {
-    // Simulate a click event on the target tab
     targetTab.click();
-
-
   }
 
   if (isNetworkDevice) {
-    // Smooth scroll to the tab content
-    $('html, body').animate({
-      scrollTop: targetTab.offset().top - 50
-    }, 500); // Adjust the duration as needed
-  }  else {
+    if (targetTab.length && typeof targetTab.offset === 'function' && targetTab.offset()) {
+      $('html, body').animate({
+        scrollTop: targetTab.offset().top - 50
+      }, 500);
+    }
+  } else if (targetTabMAC) {
     $("tr.selected").removeClass("selected");
     $(`tr[data-mac="${thisDevMac}"]`).addClass("selected");
 
     const tableId = "table_leafs_" + targetTabMAC.replace(/:/g, '_');
-    const $table = $(`#${tableId}`).DataTable();
+    const $tableEl = $(`#${tableId}`);
+    if (!$tableEl.length || !$.fn || typeof $.fn.DataTable !== 'function' || !$.fn.DataTable.isDataTable($tableEl)) {
+      return;
+    }
 
-    // Find the row index (in the full data set) that matches
+    const $table = $tableEl.DataTable();
     const rowIndex = $table
       .rows()
       .eq(0)
-      .filter(function(idx) {
-        return $table.row(idx).node().getAttribute("data-mac") === thisDevMac;
+      .filter(function (idx) {
+        const node = $table.row(idx).node();
+        return node && node.getAttribute("data-mac") === thisDevMac;
       });
 
     if (rowIndex.length > 0) {
-      // Change to the page where this row is
       $table.page(Math.floor(rowIndex[0] / $table.page.len())).draw(false);
 
-      // Delay needed so the row is in the DOM after page draw
       setTimeout(() => {
+        if (typeof $ !== 'function') return;
         const rowNode = $table.row(rowIndex[0]).node();
-        $(rowNode).addClass("selected");
-
-        // Smooth scroll to the row
-        $('html, body').animate({
-          scrollTop: $(rowNode).offset().top - 50
-        }, 500);
+        if (rowNode) {
+          $(rowNode).addClass("selected");
+          if (typeof $(rowNode).offset === 'function' && $(rowNode).offset()) {
+            $('html, body').animate({
+              scrollTop: $(rowNode).offset().top - 50
+            }, 500);
+          }
+        }
       }, 0);
     }
   }
 }
 
 /**
+ * Enable or disable #showArchived based on #showOffline state.
+ */
+function updateArchivedToggle() {
+  if (typeof $ !== 'function') return;
+  const isOfflineChecked = $('input[name="showOffline"], #showOffline').first().is(':checked');
+  const archivedToggle = $('input[name="showArchived"], #showArchived');
+
+  if (!isOfflineChecked) {
+    archivedToggle.prop('checked', false);
+    archivedToggle.prop('disabled', true);
+    if (typeof setCache === 'function' && typeof CACHE_KEYS !== 'undefined') {
+      setCache(CACHE_KEYS.SHOW_ARCHIVED, false);
+    }
+  } else {
+    archivedToggle.prop('disabled', false);
+  }
+}
+
+/**
+ * Bind reactive in-memory filter handlers to #showOffline and #showArchived
+ * without triggering a full page refresh.
+ */
+function bindNetworkFilterEvents() {
+  if (typeof $ !== 'function') return;
+
+  const cachedOffline = typeof getCache === 'function' && typeof CACHE_KEYS !== 'undefined'
+    ? getCache(CACHE_KEYS.SHOW_OFFLINE)
+    : null;
+  if (cachedOffline !== null && cachedOffline !== '') {
+    $('input[name="showOffline"], #showOffline').prop('checked', cachedOffline === 'true');
+  }
+
+  const cachedArchived = typeof getCache === 'function' && typeof CACHE_KEYS !== 'undefined'
+    ? getCache(CACHE_KEYS.SHOW_ARCHIVED)
+    : null;
+  if (cachedArchived !== null && cachedArchived !== '') {
+    $('input[name="showArchived"], #showArchived').prop('checked', cachedArchived === 'true');
+  }
+
+  updateArchivedToggle();
+
+  $('input[name="showOffline"], input[name="showArchived"], #showOffline, #showArchived')
+    .off('change.naxFilters')
+    .on('change.naxFilters', function () {
+      const name = $(this).attr('name') || $(this).attr('id');
+      const value = $(this).is(':checked');
+
+      if (typeof setCache === 'function' && name) {
+        setCache(name, value);
+      }
+
+      if (name === 'showOffline') {
+        updateArchivedToggle();
+      }
+
+      const showOfflineNow = Boolean($('input[name="showOffline"], #showOffline').first().is(':checked'));
+      const showArchivedNow = showOfflineNow && Boolean($('input[name="showArchived"], #showArchived').first().is(':checked'));
+
+      _naxEventsGlobal.showOffline = showOfflineNow;
+      _naxEventsGlobal.showArchived = showArchivedNow;
+
+      // Re-filter in-memory via NaxMapHost without reloading the page
+      if (typeof _naxEventsGlobal.NaxMapHost !== 'undefined' &&
+          _naxEventsGlobal.NaxMapHost &&
+          typeof _naxEventsGlobal.NaxMapHost.applyFilters === 'function') {
+        _naxEventsGlobal.NaxMapHost.applyFilters({
+          showOffline: showOfflineNow,
+          showArchived: showArchivedNow
+        });
+      }
+    });
+}
+
+/**
  * Handle window resize events to recheck tab overflow
  */
 let resizeTimeout;
-$(window).on('resize', function () {
-  clearTimeout(resizeTimeout);
-  resizeTimeout = setTimeout(() => {
-    checkTabsOverflow();
-  }, 100);
-});
-
-/**
- * Initialize page on document ready
- * Sets up toggle filters and event handlers
- */
-$(document).ready(function () {
-  // Restore cached values on load
-  const cachedOffline = getCache(CACHE_KEYS.SHOW_OFFLINE);
-  if (cachedOffline !== null) {
-    $('input[name="showOffline"]').prop('checked', cachedOffline === 'true');
-  }
-
-  const cachedArchived = getCache(CACHE_KEYS.SHOW_ARCHIVED);
-  if (cachedArchived !== null) {
-    $('input[name="showArchived"]').prop('checked', cachedArchived === 'true');
-  }
-
-  // Function to enable/disable showArchived based on showOffline
-  function updateArchivedToggle() {
-    const isOfflineChecked = $('input[name="showOffline"]').is(':checked');
-    const archivedToggle = $('input[name="showArchived"]');
-
-    if (!isOfflineChecked) {
-      archivedToggle.prop('checked', false);
-      archivedToggle.prop('disabled', true);
-      setCache(CACHE_KEYS.SHOW_ARCHIVED, false);
-    } else {
-      archivedToggle.prop('disabled', false);
-    }
-  }
-
-  // Initial state on load
-  updateArchivedToggle();
-
-  // Bind change event for both toggles
-  $('input[name="showOffline"], input[name="showArchived"]').on('change', function () {
-    const name = $(this).attr('name');
-    const value = $(this).is(':checked');
-    // setCache(name, value) works because CACHE_KEYS.SHOW_OFFLINE === 'showOffline'
-    // and CACHE_KEYS.SHOW_ARCHIVED === 'showArchived' — matches the DOM input name attr.
-    setCache(name, value);
-
-    // Update state of showArchived if showOffline changed
-    if (name === 'showOffline') {
-      updateArchivedToggle();
-    }
-
-    // Refresh page after a brief delay to ensure cache is written
-    setTimeout(() => {
-      location.reload();
+if (typeof $ === 'function' && typeof window !== 'undefined') {
+  $(window).on('resize', function () {
+    clearTimeout(resizeTimeout);
+    resizeTimeout = setTimeout(() => {
+      if (typeof checkTabsOverflow === 'function') {
+        checkTabsOverflow();
+      }
     }, 100);
   });
 
-  // init pop up hover  boxes for device details
-  initHoverNodeInfo();
-});
+  $(document).ready(function () {
+    bindNetworkFilterEvents();
+
+    if (typeof initHoverNodeInfo === 'function') {
+      initHoverNodeInfo();
+    }
+  });
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    handleNodeClick,
+    updateArchivedToggle,
+    bindNetworkFilterEvents
+  };
+}

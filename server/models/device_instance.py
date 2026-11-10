@@ -21,6 +21,7 @@ from db.authoritative_handler import (
 from helper import is_random_mac, get_setting_value
 from workflows.constants import VALID_DEVICE_COLUMNS
 from utils.datetime_utils import timeNowUTC
+from utils.synthetic_topology import generate_synthetic_topology
 
 
 class DeviceInstance:
@@ -203,14 +204,122 @@ class DeviceInstance:
             WHERE devFavorite = 1
         """)
 
-    def getNetworkTopology(self):
-        rows = self._fetchall("""
-            SELECT devName, devMac, devParentMAC, devParentPort, devVendor FROM Devices
-        """)
-        nodes = [{"id": r["devMac"], "name": r["devName"], "vendor": r["devVendor"]} for r in rows]
-        links = [{"source": r["devParentMAC"], "target": r["devMac"], "port": r["devParentPort"]}
-                 for r in rows if r["devParentMAC"]]
-        return {"nodes": nodes, "links": links}
+    def getNetworkTopology(self, synthetic_count=None, seed=42, include_hostile=False):
+        """Return network topology nodes, links, and devices from the DB or a deterministic synthetic generator."""
+        if synthetic_count is not None:
+            return generate_synthetic_topology(
+                count=synthetic_count,
+                seed=seed,
+                include_hostile=include_hostile,
+            )
+
+        try:
+            rows = self._fetchall("SELECT * FROM DevicesView")
+        except sqlite3.OperationalError:
+            rows = self._fetchall("SELECT * FROM Devices")
+
+        raw_net_types = get_setting_value("NETWORK_DEVICE_TYPES") or []
+        if isinstance(raw_net_types, (list, tuple, set)):
+            network_types_lower = {str(t).strip().lower() for t in raw_net_types if t}
+        else:
+            network_types_lower = set()
+        if not network_types_lower:
+            network_types_lower = {
+                "ap", "access point", "gateway", "firewall", "hypervisor",
+                "powerline", "switch", "wlan", "plc", "router",
+                "usb lan adapter", "usb wifi adapter", "internet",
+            }
+
+        nodes = []
+        links = []
+        for idx, r in enumerate(rows, start=1):
+            dev_mac = r.get("devMac") if r.get("devMac") is not None else ""
+            dev_name = r.get("devName") if r.get("devName") is not None else ""
+            dev_parent_mac = r.get("devParentMAC") if r.get("devParentMAC") is not None else ""
+            dev_parent_port = r.get("devParentPort") if r.get("devParentPort") is not None else ""
+            dev_parent_rel_type = r.get("devParentRelType") or "default"
+            dev_ssid = r.get("devSSID") if r.get("devSSID") is not None else ""
+            dev_vlan = r.get("devVlan") if r.get("devVlan") is not None else ""
+            dev_type = r.get("devType") if r.get("devType") is not None else ""
+            dev_vendor = r.get("devVendor") if r.get("devVendor") is not None else ""
+            dev_last_ip = r.get("devLastIP") if r.get("devLastIP") is not None else ""
+            dev_icon = r.get("devIcon") if r.get("devIcon") is not None else ""
+            dev_present = int(r.get("devPresentLastScan") or 0)
+            dev_alert_down = int(r.get("devAlertDown") or 0)
+            dev_flapping = int(r.get("devFlapping") or 0)
+            dev_sleeping = int(r.get("devIsSleeping") or 0)
+            dev_archived = int(r.get("devIsArchived") or 0)
+            dev_new = int(r.get("devIsNew") or 0)
+
+            raw_net_node = r.get("devIsNetworkNodeDynamic")
+            if raw_net_node is None or raw_net_node == "":
+                is_net_node = 1 if (
+                    str(dev_mac).strip().lower() == "internet"
+                    or str(dev_type).strip().lower() in network_types_lower
+                ) else 0
+            else:
+                is_net_node = int(raw_net_node)
+
+            dev_status = r.get("devStatus")
+            if not dev_status:
+                if dev_new == 1:
+                    dev_status = "New"
+                elif dev_present == 1:
+                    dev_status = "On-line"
+                elif dev_sleeping == 1:
+                    dev_status = "Sleeping"
+                elif dev_alert_down != 0:
+                    dev_status = "Down"
+                elif dev_archived == 1:
+                    dev_status = "Archived"
+                else:
+                    dev_status = "Off-line"
+
+            node_entry = {
+                "rowid": r.get("rowid", idx),
+                "id": r.get("devMac"),
+                "name": r.get("devName"),
+                "vendor": r.get("devVendor"),
+                "devMac": dev_mac,
+                "devName": dev_name,
+                "devParentMAC": dev_parent_mac,
+                "devParentPort": dev_parent_port,
+                "devParentRelType": dev_parent_rel_type,
+                "devSSID": dev_ssid,
+                "devVlan": dev_vlan,
+                "devType": dev_type,
+                "devVendor": dev_vendor,
+                "devLastIP": dev_last_ip,
+                "devIcon": dev_icon,
+                "devPresentLastScan": dev_present,
+                "devAlertDown": dev_alert_down,
+                "devFlapping": dev_flapping,
+                "devIsSleeping": dev_sleeping,
+                "devIsArchived": dev_archived,
+                "devIsNew": dev_new,
+                "devIsNetworkNodeDynamic": is_net_node,
+                "devStatus": dev_status,
+                "devFirstConnection": r.get("devFirstConnection") or "",
+                "devLastConnection": r.get("devLastConnection") or "",
+            }
+            nodes.append(node_entry)
+
+            if r.get("devParentMAC"):
+                links.append({
+                    "source": r["devParentMAC"],
+                    "target": r["devMac"],
+                    "port": r.get("devParentPort"),
+                    "relType": dev_parent_rel_type,
+                    "ssid": dev_ssid,
+                    "vlan": dev_vlan,
+                })
+
+        return {
+            "success": True,
+            "nodes": nodes,
+            "links": links,
+            "devices": nodes,
+        }
 
     def updateField(self, devGUID, field, value):
         if not self.exists(devGUID):

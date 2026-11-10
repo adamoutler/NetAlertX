@@ -1,0 +1,8 @@
+=== SHA-256 Checksums ===
+1eb17a1423248c3766f251f6df071b0453c22e9a49a75271b8d7bbf431918154  front/js/network-map-canvas.js
+6247ed58236ceb770d3d8b4e3c6fe35efd9d30d15c139c729d02d87f66a61e31  test/unit/network_map_canvas.test.js
+
+=== Line Counts ===
+  2326 front/js/network-map-canvas.js
+   756 test/unit/network_map_canvas.test.js
+  3082 total

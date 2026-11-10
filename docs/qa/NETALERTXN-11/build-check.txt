@@ -1,0 +1,2 @@
+$ node --check front/js/network-map-html.js test/unit/network_map_html.test.js test/unit/network_map_html_scale.test.js
+EXIT_CODE=0

@@ -1,0 +1,86 @@
+{
+  "ticket": "NETALERTXN-19",
+  "initialMobileMetrics": {
+    "cam": {
+      "tx": 16,
+      "ty": 258,
+      "k": 0.28503937007874014,
+      "minScale": 0.02,
+      "maxScale": 4
+    },
+    "mountedNodes": 10,
+    "mountedLinks": 9,
+    "nodes": [
+      {
+        "mac": "internet",
+        "isCluster": false,
+        "hiddenChildren": "false"
+      },
+      {
+        "mac": "89:3f:9a:09:25:27",
+        "isCluster": false,
+        "hiddenChildren": "false"
+      },
+      {
+        "mac": "0b:06:30:08:c7:1f",
+        "isCluster": false,
+        "hiddenChildren": "false"
+      },
+      {
+        "mac": "05:15:b4:18:6e:fa",
+        "isCluster": false,
+        "hiddenChildren": "false"
+      },
+      {
+        "mac": "05:15:b4:18:6e:fa__cluster__w:Corp-WiFi-6E",
+        "isCluster": false,
+        "hiddenChildren": null
+      },
+      {
+        "mac": "88:70:87:5d:5c:11",
+        "isCluster": false,
+        "hiddenChildren": "false"
+      },
+      {
+        "mac": "88:70:87:5d:5c:11__cluster__w:Guest-WiFi",
+        "isCluster": false,
+        "hiddenChildren": null
+      },
+      {
+        "mac": "fa:b6:71:02:d9:1d",
+        "isCluster": false,
+        "hiddenChildren": "false"
+      },
+      {
+        "mac": "1d:fd:09:21:1f:96",
+        "isCluster": false,
+        "hiddenChildren": "false"
+      },
+      {
+        "mac": "1d:fd:09:21:1f:96__cluster__w:IoT-VLAN",
+        "isCluster": false,
+        "hiddenChildren": null
+      }
+    ]
+  },
+  "expandedMobileMetrics": {
+    "mountedNodes": 35,
+    "mountedLinks": 34
+  },
+  "collapsedRouterMetrics": {
+    "mountedNodes": 2,
+    "nodes": [
+      {
+        "mac": "internet",
+        "hiddenChildren": "false"
+      },
+      {
+        "mac": "89:3f:9a:09:25:27",
+        "hiddenChildren": "true"
+      }
+    ]
+  },
+  "reExpandedRouterMetrics": {
+    "mountedNodes": 35
+  }
+}

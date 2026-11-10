@@ -1,0 +1,129 @@
+TAP version 13
+# init ui_components.js
+# Subtest: NETALERTXN-12: Plugin 3A / HTML Card Component & Cubic Bezier Connector Layer
+    # Subtest: Positive: Crisp Native HTML Cards, Port Chips, WiFi Badges, Status Classes & Bezier Connectors
+        # Subtest: renders .nax-html-card elements with accurate .nax-port-chip text, fa-wifi/fa-ethernet/fa-circle-question icon classes, status border/icon classes, VLAN/SSID pills, and cubic Bezier connectors
+        ok 1 - renders .nax-html-card elements with accurate .nax-port-chip text, fa-wifi/fa-ethernet/fa-circle-question icon classes, status border/icon classes, VLAN/SSID pills, and cubic Bezier connectors
+          ---
+          duration_ms: 78.225743
+          type: 'test'
+          ...
+        1..1
+    ok 1 - Positive: Crisp Native HTML Cards, Port Chips, WiFi Badges, Status Classes & Bezier Connectors
+      ---
+      duration_ms: 79.25342
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: XSS Neutralization in HTML Cards Layer
+        # Subtest: hostile devName, devVendor, devParentPort, devSSID, and devIcon payloads produce zero <script>, <iframe>, or inline on* attributes inside .nax-html-cards-layer
+        ok 1 - hostile devName, devVendor, devParentPort, devSSID, and devIcon payloads produce zero <script>, <iframe>, or inline on* attributes inside .nax-html-cards-layer
+          ---
+          duration_ms: 20.077466
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: XSS Neutralization in HTML Cards Layer
+      ---
+      duration_ms: 20.217991
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: 1-Node Topology (Internet Only) & Collapsed Subtrees (hiddenChildren = true)
+        # Subtest: renders 1-node topology (Internet only) with 1 card and 0 connectors
+        ok 1 - renders 1-node topology (Internet only) with 1 card and 0 connectors
+          ---
+          duration_ms: 13.174372
+          type: 'test'
+          ...
+        # Subtest: renders multi-hop topology with collapsed subtrees (hiddenChildren = true) with accurate card classes, [+] badge count, and connector counts
+        ok 2 - renders multi-hop topology with collapsed subtrees (hiddenChildren = true) with accurate card classes, [+] badge count, and connector counts
+          ---
+          duration_ms: 186.931595
+          type: 'test'
+          ...
+        1..2
+    ok 3 - Edge/Boundary: 1-Node Topology (Internet Only) & Collapsed Subtrees (hiddenChildren = true)
+      ---
+      duration_ms: 200.309301
+      type: 'suite'
+      ...
+    1..3
+ok 1 - NETALERTXN-12: Plugin 3A / HTML Card Component & Cubic Bezier Connector Layer
+  ---
+  duration_ms: 301.143809
+  type: 'suite'
+  ...
+# init ui_components.js
+# Subtest: NETALERTXN-13: Plugin 3B / HTML Nodes 30k Virtualization, Fixed 150-Card Pool & <16ms Frustum Updates
+    # Subtest: Positive: 30,000-Node Pool Cap (<= 150 Cards), Super-Node Clusters, Pagination & Subtree Focus
+        # Subtest: at N = 30,000 nodes, mounts <= 150 .nax-html-card elements across all zoom levels and viewport pan positions, and supports cluster pagination and 1-click subtree focus
+        ok 1 - at N = 30,000 nodes, mounts <= 150 .nax-html-card elements across all zoom levels and viewport pan positions, and supports cluster pagination and 1-click subtree focus
+          ---
+          duration_ms: 884.682859
+          type: 'test'
+          ...
+        1..1
+    ok 1 - Positive: 30,000-Node Pool Cap (<= 150 Cards), Super-Node Clusters, Pagination & Subtree Focus
+      ---
+      duration_ms: 885.671532
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: Recycled Card Attribute & Script Scrubbing
+        # Subtest: recycling a pooled card from Device A to Device B completely overwrites all data-* attributes and text fields without leaking stale attributes or executing scripts
+        ok 1 - recycling a pooled card from Device A to Device B completely overwrites all data-* attributes and text fields without leaking stale attributes or executing scripts
+          ---
+          duration_ms: 25.15825
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: Recycled Card Attribute & Script Scrubbing
+      ---
+      duration_ms: 25.291279
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: Viewport Pan/Zoom Update at N = 30,000 in < 16 ms (>= 60 FPS)
+        # Subtest: executes viewport pan and zoom updates at N = 30,000 in < 16 ms per frame
+        ok 1 - executes viewport pan and zoom updates at N = 30,000 in < 16 ms per frame
+          ---
+          duration_ms: 425.930781
+          type: 'test'
+          ...
+        1..1
+    ok 3 - Edge/Boundary: Viewport Pan/Zoom Update at N = 30,000 in < 16 ms (>= 60 FPS)
+      ---
+      duration_ms: 426.069042
+      type: 'suite'
+      ...
+    1..3
+ok 2 - NETALERTXN-13: Plugin 3B / HTML Nodes 30k Virtualization, Fixed 150-Card Pool & <16ms Frustum Updates
+  ---
+  duration_ms: 1338.418991
+  type: 'suite'
+  ...
+1..2
+# tests 7
+# suites 8
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1548.451104
+# start of coverage report
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# file                             | line % | branch % | funcs % | uncovered lines
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# front                            |        |          |         | 
+#  js                              |        |          |         | 
+#   cache.js                       |  30.54 |    21.05 |   14.29 | 71-72 80-82 87-88 90-91 94-95 108-113 117-121 128-134 140-166 173-181 196-220 229-334 338-348 352-357 362-429 437-479 483-503 510-515 520-552 557-590 607-652
+#   network-map-host.js            |  69.18 |    44.64 |   66.04 | 35-40 49 61-62 64-65 67-68 70-71 78-80 88-90 111-112 130-131 134-135 138-139 141-142 155-158 173-175 235-255 275-276 308-311 391-392 446 461-462 471-472 478-493 495-509 512-515 518-572 578-579 596-604 609-610 616-617 637-638 641-642 648-649 661-671 686-691 696-701 706-710 718-719 748-751 780-783 803-818 829-830 855-856 863-865 907-908 911-912 915-916 924-972 975-983 1033-1034 1036-1051 1053-1058 1060-1065 1067-1072 1074-1088 1090-1095 1097-1100 1102-1105 1107-1110 1112-1113 1126 1145-1148 1163-1167 1264 1267 1270-1271
+#   network-map-html.js            |  94.28 |    70.09 |   90.27 | 87-92 101-107 129-132 139-142 144-146 156-158 160 162 164 166 263-264 384 388 395 406-407 412-416 419-426 477-479 490-491 494-495 523-524 613-616 638-644 653 716-718 723-724 735-737 743 955-956 993-994 999-1000 1002-1011 1206-1209 1222-1223 1340-1344 1355-1356 1402-1404 1519-1522 1790-1791 1817-1818 1935-1940 2022-2023 2202
+#   network-scale-engine.js        |  87.60 |    71.55 |   85.11 | 81-82 136-137 172-173 203-204 206-207 212-215 238-239 262-264 272-273 288-289 352-353 525-529 532-542 554-563 593-622 638-650 655-657 659-661 669-670 701-702 704-718 755-756 803 833 848-849 920-930 951-955 1114-1129 1180-1181 1209-1212 1272-1302 1321-1330 1412-1416 1459-1466 1671-1672 1767-1774
+#   ui_components.js               |  27.10 |    31.58 |   13.95 | 27-103 114-120 124-150 154-169 173-200 204-208 212-240 247-284 288-311 316-338 345-352 355-364 367-385 388-390 393-395 398-400 409-494 499-542 547-552 556-564 573-596 600-609 625-631 636-639 644-647 651-674 678-755 761-763 775-829 837-842 845-850 899-981 987-988 990-991 1027 1029-1112 1117-1170 1174-1187 1195-1201 1227-1228 1252-1253 1256-1257 1294-1386 1405-1422 1427-1428
+# test                             |        |          |         | 
+#  unit                            |        |          |         | 
+#   network_map_html_scale.test.js | 100.00 |    91.30 |   93.33 | 
+#   network_map_html.test.js       | 100.00 |    90.91 |   94.12 | 
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# all files                        |  72.71 |    65.65 |   69.90 | 
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# end of coverage report

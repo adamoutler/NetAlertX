@@ -220,10 +220,10 @@ function updateIconPreview(elem) {
     let value = iconInput.val();
 
     if (value) {
-      previewSpan.html(atob(value));
+      previewSpan.html(sanitizeSvgIcon(safeAtob(value)));
       iconInput.off('change input').on('change input', function () {
         let newValue = $(elem).val();
-        previewSpan.html(atob(newValue));
+        previewSpan.html(sanitizeSvgIcon(safeAtob(newValue)));
       });
       return; // Stop retrying if successful
     }
@@ -725,9 +725,9 @@ function showIconSelection(setKey) {
       iconDiv.classList.add('iconPreviewSelector','col-md-2' , 'col-sm-3', 'col-xs-4');
       iconDiv.style.cursor = 'pointer';
 
-      // Render the SVG or HTML content
+      // Render the SVG or HTML content (sanitized against XSS)
       const iconContainer = document.createElement('div');
-      iconContainer.innerHTML = decodedValue;
+      iconContainer.innerHTML = sanitizeSvgIcon(decodedValue);
 
       // Append the icon to the div
       iconDiv.appendChild(iconContainer);
@@ -981,23 +981,155 @@ function initSelect2() {
 }
 
 // ------------------------------------------
+// Safe HTML escaper (delegates to encodeSpecialChars when present)
+function safeEscapeHtml(str) {
+  if (str === null || str === undefined) {
+    return '';
+  }
+  if (typeof encodeSpecialChars === 'function') {
+    return encodeSpecialChars(str);
+  }
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+// ------------------------------------------
+// Allowlist SVG / FontAwesome icon sanitizer to block Stored XSS via devIcon
+const _UI_ALLOWED_ICON_TAGS = new Set([
+  'svg', 'g', 'path', 'circle', 'rect', 'polygon', 'polyline', 'line', 'ellipse', 'i', 'span'
+]);
+const _UI_ALLOWED_ICON_ATTRS = new Set([
+  'class', 'viewbox', 'xmlns', 'width', 'height', 'fill', 'stroke', 'stroke-width',
+  'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'stroke-dashoffset',
+  'stroke-miterlimit', 'stroke-opacity', 'fill-opacity', 'fill-rule', 'clip-rule',
+  'opacity', 'd', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'y1', 'x2', 'y2',
+  'points', 'transform', 'aria-hidden', 'role', 'focusable', 'preserveaspectratio',
+  'version', 'style'
+]);
+const _UI_CANONICAL_ATTR_NAMES = {
+  viewbox: 'viewBox',
+  preserveaspectratio: 'preserveAspectRatio'
+};
+
+function sanitizeSvgIcon(rawHtml) {
+  const globalRoot = (typeof window !== 'undefined') ? window : globalThis;
+  if (
+    globalRoot.NetworkScaleEngine &&
+    typeof globalRoot.NetworkScaleEngine.sanitizeSvgIcon === 'function' &&
+    globalRoot.NetworkScaleEngine.sanitizeSvgIcon !== sanitizeSvgIcon
+  ) {
+    return globalRoot.NetworkScaleEngine.sanitizeSvgIcon(rawHtml);
+  }
+
+  if (!rawHtml || typeof rawHtml !== 'string') {
+    return '';
+  }
+
+  let s = rawHtml
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<!DOCTYPE[^>]*>/gi, '')
+    .replace(/<!\[CDATA\[[\s\S]*?\]\]>/gi, '')
+    .replace(/<\?[\s\S]*?\?>/g, '');
+
+  const dangerousBlockRe = /<\s*(script|foreignobject|iframe|object|embed|style|noscript|template|applet|audio|video|canvas|math|head|title|textarea|xmp)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi;
+  let prev;
+  do {
+    prev = s;
+    s = s.replace(dangerousBlockRe, '');
+  } while (s !== prev);
+
+  // Strip unclosed dangerous opening tags
+  s = s.replace(/<\s*\/?\s*(script|foreignobject|iframe|object|embed|style|noscript|template|applet|use|image|img|animate|set|animatetransform|handler|link|meta|base|form|input|button)\b[^>]*>?/gi, '');
+
+  let out = '';
+  const tagRe = /<(\/?)([a-zA-Z0-9:-]+)([^>]*?)(\/?)>/g;
+  let match;
+  while ((match = tagRe.exec(s)) !== null) {
+    const isClosing = match[1] === '/';
+    const rawTag = match[2].toLowerCase();
+    const attrChunk = match[3] || '';
+    const isSelfClosing = match[4] === '/';
+
+    if (!_UI_ALLOWED_ICON_TAGS.has(rawTag)) {
+      continue;
+    }
+
+    if (isClosing) {
+      out += `</${rawTag}>`;
+      continue;
+    }
+
+    const safeAttrs = [];
+    const attrRe = /([a-zA-Z0-9_:-]+)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+    let attrMatch;
+    while ((attrMatch = attrRe.exec(attrChunk)) !== null) {
+      const attrNameLower = attrMatch[1].toLowerCase();
+      if (attrNameLower.startsWith('on') || !_UI_ALLOWED_ICON_ATTRS.has(attrNameLower)) {
+        continue;
+      }
+      const rawVal = attrMatch[2] ?? attrMatch[3] ?? attrMatch[4] ?? '';
+      const decodedProbe = String(rawVal)
+        .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+        .replace(/&#([0-9]+);?/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)))
+        .replace(/[\x00-\x20]+/g, '')
+        .toLowerCase();
+
+      if (
+        decodedProbe.includes('javascript:') ||
+        decodedProbe.includes('vbscript:') ||
+        decodedProbe.includes('data:') ||
+        decodedProbe.includes('expression(') ||
+        decodedProbe.includes('url(') ||
+        decodedProbe.includes('-moz-binding') ||
+        decodedProbe.includes('behavior:') ||
+        decodedProbe.includes('@import') ||
+        rawVal.includes('<') ||
+        rawVal.includes('>')
+      ) {
+        continue;
+      }
+
+      if (attrNameLower === 'class') {
+        const cleanedClass = rawVal.replace(/[^a-zA-Z0-9_\-\s]/g, '').trim();
+        if (cleanedClass) {
+          safeAttrs.push(`class="${safeEscapeHtml(cleanedClass)}"`);
+        }
+        continue;
+      }
+
+      const canonicalName = _UI_CANONICAL_ATTR_NAMES[attrNameLower] || attrNameLower;
+      safeAttrs.push(`${canonicalName}="${safeEscapeHtml(rawVal)}"`);
+    }
+
+    const attrStr = safeAttrs.length > 0 ? ' ' + safeAttrs.join(' ') : '';
+    out += `<${rawTag}${attrStr}${isSelfClosing ? ' /' : ''}>`;
+  }
+
+  return out;
+}
+
+// ------------------------------------------
 // Render a device link with hover-over functionality
 function renderDeviceLink(data, container, useName = false) {
   // If no valid MAC, return placeholder text
   if (!data.id || !isValidMac(data.id)) {
-    return `<span>${data.text}<span/>`;
+    return `<span>${safeEscapeHtml(data.text)}<span/>`;
   }
 
   const device = getDevDataByMac(data.id);
   if (!device) {
-    return data.text;
+    return safeEscapeHtml(data.text);
   }
 
   // Build and return badge parts
   const badge = badgeFromDevice(device);
 
-  // Decode once (with a safe fallback) and reuse for both the chip and hover preview
-  const decodedIcon = safeAtob(device.devIcon);
+  // Decode once (with a safe fallback), sanitize, and reuse for both the chip and hover preview
+  const decodedIcon = sanitizeSvgIcon(safeAtob(device.devIcon));
 
   // badge class and hover-info class to container
   $(container)
@@ -1011,6 +1143,9 @@ function renderDeviceLink(data, container, useName = false) {
       'data-lastseen': localizeTimestamp(device.devLastConnection),
       'data-firstseen': localizeTimestamp(device.devFirstConnection),
       'data-relationship': device.devParentRelType,
+      'data-port': device.devParentPort || '',
+      'data-ssid': device.devSSID || '',
+      'data-site': device.devSite || '',
       'data-status': device.devStatus,
       'data-flapping': device.devFlapping,
       'data-present': device.devPresentLastScan,
@@ -1025,7 +1160,7 @@ function renderDeviceLink(data, container, useName = false) {
     <a href="${badge.url}" target="_blank">
       <span class="custom-chip">
         <span class="iconPreview">${decodedIcon}</span>
-        ${useName ? encodeSpecialChars(device.devName) : data.text}
+        ${useName ? safeEscapeHtml(device.devName) : safeEscapeHtml(data.text)}
         <span>
           (${badge.iconHtml})
         </span>
@@ -1037,76 +1172,98 @@ function renderDeviceLink(data, container, useName = false) {
 // ------------------------------------------
 // Base64-decode a devIcon value, tolerating missing/empty/malformed input
 function safeAtob(value) {
-  if (!value) return '';
+  if (!value || typeof value !== 'string') return '';
   try {
-    return atob(value);
+    if (typeof atob === 'function') {
+      return atob(value);
+    }
+    if (typeof Buffer !== 'undefined') {
+      return Buffer.from(value, 'base64').toString('utf8');
+    }
+    return '';
   } catch (e) {
     return '';
   }
 }
 
 // ------------------------------------------
-// Display device info on hover (attach only once)
-function initHoverNodeInfo() {
-  if ($('#hover-box').length === 0) {
-    $('<div id="hover-box"></div>').appendTo('body').hide().css({
-      position: 'absolute',
-      zIndex: 9999,
-      border: '1px solid #ccc',
-      borderRadius: '8px',
-      padding: '10px',
-      boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-      minWidth: '200px',
-      maxWidth: '300px',
-      fontSize: '14px',
-      pointerEvents: 'none',
-      backgroundColor: '#fff'
-    });
+// Build sanitized HTML for #hover-box from a jQuery element or plain data object
+function buildHoverNodeHtml(source) {
+  const isJqueryEl = source && typeof source.data === 'function';
+  const getField = (key) => {
+    if (isJqueryEl) {
+      const val = source.data(key);
+      if (val !== undefined) return val;
+      if (typeof source.attr === 'function') {
+        return source.attr(`data-${key}`);
+      }
+      return undefined;
+    }
+    return source ? source[key] : undefined;
+  };
+
+  const rawIcon = getField('icon') || '';
+  const decodedOrRawIcon = (typeof rawIcon === 'string' && rawIcon.includes('<'))
+    ? rawIcon
+    : (safeAtob(rawIcon) || '');
+  const sanitizedIcon = sanitizeSvgIcon(decodedOrRawIcon);
+
+  const name = safeEscapeHtml(getField('name') || 'Unknown');
+  const ip = safeEscapeHtml(getField('ip') || 'N/A');
+  const mac = safeEscapeHtml(getField('mac') || 'N/A');
+  const vendor = safeEscapeHtml(getField('vendor') || 'Unknown');
+  const type = safeEscapeHtml(getField('type') || 'Unknown');
+  const lastseen = safeEscapeHtml(getField('lastseen') || 'Unknown');
+  const firstseen = safeEscapeHtml(getField('firstseen') || 'Unknown');
+  const rawRelationship = String(getField('relationship') || 'Unknown');
+  const relationship = safeEscapeHtml(rawRelationship);
+  const port = safeEscapeHtml(getField('port') ?? '');
+  const ssid = safeEscapeHtml(getField('ssid') ?? '');
+  const site = safeEscapeHtml(getField('site') ?? '');
+
+  let statusHtml = '';
+  try {
+    if (isJqueryEl) {
+      const badge = badgeFromDataAttrs(source);
+      statusHtml = `<span class="badge ${safeEscapeHtml(badge.cssClass)}">${badge.iconHtml} ${safeEscapeHtml(badge.label || '')}</span>`;
+    } else {
+      const badge = getStatusBadgeParts(
+        getField('present'),
+        getField('alertdown'),
+        getField('flapping') || 0,
+        getField('mac') || '',
+        '',
+        getField('sleeping') || 0,
+        getField('archived') || 0,
+        getField('isnew') || 0
+      );
+      statusHtml = `<span class="badge ${safeEscapeHtml(badge.cssClass)}">${badge.iconHtml} ${safeEscapeHtml(badge.label || '')}</span>`;
+    }
+  } catch (e) {
+    statusHtml = `<span class="badge bg-gray text-white">${safeEscapeHtml(getField('status') || 'Unknown')}</span>`;
   }
 
-  // check if handlers already attached to prevent flickering
-  if (initHoverNodeInfo._handlersAttached) return;
-  initHoverNodeInfo._handlersAttached = true;
+  const relConf = getRelationshipConf(rawRelationship);
+  const portLine = port !== '' ? `
+        <div class="line">
+          <b>Port:</b> <span>${port}</span><br>
+        </div>` : '';
+  const ssidLine = ssid !== '' ? `
+        <div class="line">
+          <b>SSID:</b> <span>${ssid}</span><br>
+        </div>` : '';
+  const siteLine = site !== '' ? `
+        <div class="line">
+          <b>Site:</b> <span>${site}</span><br>
+        </div>` : '';
 
-  let hoverTimeout = null;
-  let lastTarget = null;
-
-  // remove title as it's replaced by the hover-box
-  $(document).on('mouseover', '.hover-node-info', function () {
-    this.removeAttribute('title');
-
-    $(this).attr("title", ""); // remove title as it's replaced by the hover-box
-  });
-
-  $(document).on('mouseenter', '.hover-node-info', function (e) {
-    const $el = $(this);
-    lastTarget = this;
-
-    // use timeout to prevent a quick hover and exit toi flash a card when navigating to a target node with your mouse
-    clearTimeout(hoverTimeout);
-
-    hoverTimeout = setTimeout(() => {
-      if (lastTarget !== this) return;
-
-      const icon = $el.data('icon');
-      const name = $el.data('name') || 'Unknown';
-      const ip = $el.data('ip') || 'N/A';
-      const mac = $el.data('mac') || 'N/A';
-      const vendor = $el.data('vendor') || 'Unknown';
-      const type = $el.data('type') || 'Unknown';
-      const lastseen = $el.data('lastseen') || 'Unknown';
-      const firstseen = $el.data('firstseen') || 'Unknown';
-      const relationship = $el.data('relationship') || 'Unknown';
-      const badge = badgeFromDataAttrs($el);
-      const status =`<span class="badge ${badge.cssClass}">${badge.iconHtml} ${badge.label}</span>`
-
-      const html = `
+  return `
         <div>
-          <b> <div class="iconPreview">${safeAtob(icon) || ''}</div> </b><b class="devName"> ${encodeSpecialChars(name)}</b><br>
+          <b> <div class="iconPreview">${sanitizedIcon}</div> </b><b class="devName"> ${name}</b><br>
         </div>
         <hr/>
         <div class="line">
-          <b>Status:</b> <span>${status}</span><br>
+          <b>Status:</b> <span>${statusHtml}</span><br>
         </div>
         <div class="line">
           <b>IP:</b> <span>${ip}</span><br>
@@ -1127,22 +1284,83 @@ function initHoverNodeInfo() {
           <b>Last seen:</b> <span>${lastseen}</span><br>
         </div>
         <div class="line">
-          <b>Relationship:</b> <span class="${getRelationshipConf(relationship).cssClass}">${relationship}</span>
-        </div>
+          <b>Relationship:</b> <span class="${safeEscapeHtml(relConf.cssClass)}">${relationship}</span>
+        </div>${portLine}${ssidLine}${siteLine}
       `;
+}
 
-      $('#hover-box').html(html).fadeIn(150);
-    }, 300);
+// ------------------------------------------
+// Display device info on hover (attach only once)
+function initHoverNodeInfo(options = {}) {
+  if (typeof $ === 'undefined') {
+    return;
+  }
+
+  if ($('#hover-box').length === 0) {
+    $('<div id="hover-box"></div>').appendTo('body').hide().css({
+      position: 'absolute',
+      zIndex: 9999,
+      border: '1px solid #ccc',
+      borderRadius: '8px',
+      padding: '10px',
+      boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+      minWidth: '200px',
+      maxWidth: '300px',
+      fontSize: '14px',
+      pointerEvents: 'none',
+      backgroundColor: '#fff'
+    });
+  }
+
+  // check if handlers already attached to prevent flickering
+  if (initHoverNodeInfo._handlersAttached && !options.forceRebind) return;
+  initHoverNodeInfo._handlersAttached = true;
+
+  let hoverTimeout = null;
+  let lastTarget = null;
+  const hoverDelayMs = (typeof options.delayMs === 'number')
+    ? options.delayMs
+    : (typeof initHoverNodeInfo._hoverDelayMs === 'number' ? initHoverNodeInfo._hoverDelayMs : 300);
+  const docTarget = (typeof document !== 'undefined') ? document : 'document';
+
+  // remove title as it's replaced by the hover-box
+  $(docTarget).on('mouseover', '.hover-node-info', function () {
+    if (this && typeof this.removeAttribute === 'function') {
+      this.removeAttribute('title');
+    }
+
+    $(this).attr("title", ""); // remove title as it's replaced by the hover-box
   });
 
-  $(document).on('mousemove', '.hover-node-info', function (e) {
+  $(docTarget).on('mouseenter', '.hover-node-info', function (e) {
+    const $el = $(this);
+    lastTarget = this;
+
+    // use timeout to prevent a quick hover and exit to flash a card when navigating to a target node with your mouse
+    clearTimeout(hoverTimeout);
+
+    const renderTooltip = () => {
+      if (lastTarget !== this) return;
+      const html = buildHoverNodeHtml($el);
+      $('#hover-box').html(html).fadeIn(150);
+    };
+
+    if (hoverDelayMs <= 0) {
+      renderTooltip();
+    } else {
+      hoverTimeout = setTimeout(renderTooltip, hoverDelayMs);
+    }
+  });
+
+  $(docTarget).on('mousemove', '.hover-node-info', function (e) {
     const hoverBox = $('#hover-box');
     const boxWidth = hoverBox.outerWidth();
     const boxHeight = hoverBox.outerHeight();
     const padding = 15;
 
-    const winWidth = $(window).width();
-    const winHeight = $(window).height();
+    const winTarget = (typeof window !== 'undefined') ? window : docTarget;
+    const winWidth = $(winTarget).width();
+    const winHeight = $(winTarget).height();
 
     let left = e.pageX + padding;
     let top = e.pageY + padding;
@@ -1160,7 +1378,7 @@ function initHoverNodeInfo() {
     hoverBox.css({ top: top + 'px', left: left + 'px' });
   });
 
-  $(document).on('mouseleave', '.hover-node-info', function () {
+  $(docTarget).on('mouseleave', '.hover-node-info', function () {
     clearTimeout(hoverTimeout);
     lastTarget = null;
     $('#hover-box').fadeOut(100);
@@ -1203,5 +1421,23 @@ function getLengthMenu(newEntry) {
   return [values, labels];
 }
 
-window.__appReady = true;
+initHoverNodeInfo.buildHoverNodeHtml = buildHoverNodeHtml;
+
+if (typeof window !== 'undefined') {
+  window.__appReady = true;
+}
 console.log("init ui_components.js")
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    safeEscapeHtml,
+    sanitizeSvgIcon,
+    safeAtob,
+    buildHoverNodeHtml,
+    initHoverNodeInfo,
+    getRelationshipConf,
+    getStatusBadgeParts,
+    badgeFromDevice,
+    badgeFromDataAttrs
+  };
+}

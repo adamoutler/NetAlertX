@@ -1,0 +1,1 @@
+SYNTAX_CHECK_OK: front/js/network-scale-engine.js front/js/cache.js front/js/ui_components.js

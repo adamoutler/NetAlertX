@@ -1,0 +1,3778 @@
+diff --git a/front/css/app.css b/front/css/app.css
+index 4dcb2b4f..2efcd0e9 100755
+--- a/front/css/app.css
++++ b/front/css/app.css
+@@ -3097,3 +3097,517 @@ table.dataTable tbody > tr.selected
+ 
+ /* ===== /Loading Skeleton ===== */
+ 
++/* -----------------------------------------------------------------------------
++   Network Map Host Shell & 4-Plugin Visualization Architecture (NETALERTXN-4..15)
++----------------------------------------------------------------------------- */
++.nax-netmap-toolbar {
++    display: flex;
++    flex-direction: column;
++    gap: 8px;
++    margin: 10px 15px 8px 15px;
++    padding: 10px 14px;
++    background-color: #ffffff;
++    border: 1px solid #d2d6de;
++    border-top: 3px solid var(--color-aqua);
++    border-radius: 6px;
++    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
++    position: relative;
++    z-index: 4;
++}
++
++.nax-netmap-toolbar-row {
++    display: flex;
++    flex-wrap: wrap;
++    align-items: center;
++    gap: 10px;
++    width: 100%;
++}
++
++.nax-netmap-toolbar-secondary {
++    padding-top: 6px;
++    border-top: 1px solid #edf0f5;
++    justify-content: space-between;
++    font-size: 12px;
++}
++
++/* 4-Plugin Renderer Tab Switcher */
++#networkRendererTabs,
++.nax-renderer-tabs {
++    display: inline-flex;
++    align-items: center;
++    list-style: none;
++    margin: 0;
++    padding: 3px;
++    background-color: #f1f4f8;
++    border: 1px solid #d8dee9;
++    border-radius: 6px;
++    gap: 3px;
++}
++
++.nax-renderer-tab-item {
++    margin: 0;
++    padding: 0;
++}
++
++.nax-renderer-tab-btn {
++    display: inline-flex;
++    align-items: center;
++    gap: 6px;
++    padding: 5px 11px;
++    font-size: 12.5px;
++    font-weight: 600;
++    color: #495057;
++    background: transparent;
++    border: 1px solid transparent;
++    border-radius: 4px;
++    cursor: pointer;
++    transition: all 0.15s ease;
++    white-space: nowrap;
++}
++
++.nax-renderer-tab-btn:hover {
++    color: #1f2937;
++    background-color: rgba(0, 192, 239, 0.1);
++}
++
++.nax-renderer-tab-item.active .nax-renderer-tab-btn,
++.nax-renderer-tab-btn.active {
++    color: #ffffff;
++    background-color: var(--color-lightblue);
++    border-color: #2f739b;
++    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
++}
++
++/* Search Input & Match Counter */
++.nax-search-group {
++    position: relative;
++    display: inline-flex;
++    align-items: center;
++    flex: 1 1 210px;
++    max-width: 300px;
++    min-width: 170px;
++}
++
++.nax-search-icon {
++    position: absolute;
++    left: 9px;
++    color: #8c8c8c;
++    font-size: 12px;
++    pointer-events: none;
++}
++
++#naxMapSearchInput,
++.nax-map-search-input {
++    width: 100%;
++    padding-left: 28px;
++    padding-right: 70px;
++    height: 30px;
++    border-radius: 4px;
++    font-size: 12.5px;
++}
++
++#naxMapSearchCount,
++.nax-search-count {
++    position: absolute;
++    right: 8px;
++    font-size: 11px;
++    font-weight: 600;
++    color: var(--color-lightblue);
++    pointer-events: none;
++}
++
++/* Synthetic Scale Selector */
++.nax-scale-selector-group {
++    display: inline-flex;
++    align-items: center;
++    gap: 6px;
++}
++
++.nax-toolbar-label {
++    margin: 0;
++    font-size: 12px;
++    font-weight: 600;
++    color: #4b5563;
++    white-space: nowrap;
++    display: inline-flex;
++    align-items: center;
++    gap: 4px;
++}
++
++#naxSyntheticScaleSelect,
++.nax-scale-select {
++    width: auto;
++    min-width: 115px;
++    height: 30px;
++    padding: 2px 8px;
++    border-radius: 4px;
++    font-size: 12.5px;
++    font-weight: 600;
++}
++
++/* Inline Toolbar Toggles */
++.nax-toolbar-toggles {
++    display: inline-flex;
++    align-items: center;
++    flex-wrap: wrap;
++    gap: 12px;
++    padding: 2px 8px;
++    background-color: #f8fafc;
++    border: 1px solid #e2e8f0;
++    border-radius: 4px;
++}
++
++.nax-toggle-item {
++    display: inline-flex;
++    align-items: center;
++    gap: 5px;
++    margin: 0;
++    font-size: 12.5px;
++    font-weight: 600;
++    cursor: pointer;
++    white-space: nowrap;
++}
++
++.nax-netmap-toolbar #toggleFilters,
++.nax-netmap-toolbar #toggleFilters.nax-inline-filters {
++    position: static;
++    display: inline-flex;
++    align-items: center;
++    gap: 12px;
++    padding: 0;
++    margin: 0;
++    width: auto;
++    box-shadow: none;
++    background: transparent;
++}
++
++.nax-netmap-toolbar input[type="checkbox"] {
++    position: static;
++    margin: 0;
++}
++
++.nax-netmap-toolbar #toggleFilters .nax-filter-check {
++    margin: 0;
++    display: inline-flex;
++    align-items: center;
++}
++
++.nax-netmap-toolbar #toggleFilters .nax-filter-check label {
++    margin: 0;
++    padding-left: 0;
++    display: inline-flex;
++    align-items: center;
++    gap: 5px;
++    font-size: 12.5px;
++    font-weight: 600;
++    cursor: pointer;
++    white-space: nowrap;
++}
++
++.nax-filter-label-text {
++    display: inline-block;
++    vertical-align: middle;
++}
++
++/* Action Buttons */
++.nax-toolbar-actions {
++    margin-left: auto;
++    display: inline-flex;
++    align-items: center;
++}
++
++.nax-toolbar-actions .btn {
++    display: inline-flex;
++    align-items: center;
++    gap: 4px;
++    height: 30px;
++    font-size: 12px;
++    font-weight: 600;
++}
++
++/* Breadcrumb Bar & Telemetry Stats */
++#naxMapBreadcrumb,
++.nax-map-breadcrumb {
++    display: inline-flex;
++    align-items: center;
++    flex-wrap: wrap;
++    gap: 4px;
++}
++
++.nax-breadcrumb-label {
++    font-weight: 600;
++    color: #6b7280;
++    margin-right: 4px;
++}
++
++.nax-breadcrumb-sep {
++    color: #9ca3af;
++    margin: 0 2px;
++}
++
++.nax-breadcrumb-item {
++    border: 1px solid #d1d5db;
++    background-color: #f3f4f6;
++    color: #374151;
++    border-radius: 12px;
++    padding: 1px 9px;
++    font-size: 11.5px;
++    font-weight: 600;
++    cursor: pointer;
++    transition: all 0.12s ease;
++}
++
++.nax-breadcrumb-item:hover {
++    background-color: #e5e7eb;
++    border-color: var(--color-lightblue);
++}
++
++.nax-breadcrumb-item.active {
++    background-color: var(--color-aqua);
++    border-color: #00a7d0;
++    color: #ffffff;
++}
++
++#naxMapStatsBadge,
++.nax-map-stats-badge {
++    font-family: monospace;
++    font-size: 11.5px;
++    color: #4b5563;
++    background-color: #f1f5f9;
++    padding: 2px 8px;
++    border-radius: 4px;
++    border: 1px solid #e2e8f0;
++}
++
++/* Shared Viewport Stage & Semantic Zoom Classes */
++#networkTree.nax-map-viewport {
++    position: relative;
++    margin: 0 15px 12px 15px;
++    width: calc(100% - 30px);
++    min-height: 520px;
++    height: calc(100vh - 250px);
++    background-color: #fafbfc;
++    background-image: radial-gradient(#d8dee9 1px, transparent 1px);
++    background-size: 20px 20px;
++    border: 1px solid #d2d6de;
++    border-radius: 6px;
++    overflow: hidden;
++}
++
++.nax-zoom-macro .nax-node-meta,
++.nax-zoom-macro .nax-port-chip,
++.nax-zoom-macro .nax-link-label {
++    display: none !important;
++}
++
++.nax-zoom-detail .nax-node-meta,
++.nax-zoom-detail .nax-port-chip {
++    display: inline-flex;
++}
++
++/* Plugin 1: Revised SVG Stage (.nax-svg-canvas) */
++.nax-svg-canvas {
++    width: 100%;
++    height: 100%;
++    display: block;
++    user-select: none;
++    cursor: grab;
++    touch-action: none;
++}
++
++.nax-svg-canvas:active {
++    cursor: grabbing;
++}
++
++.nax-svg-node {
++    cursor: pointer;
++    transition: opacity 0.12s ease;
++}
++
++.nax-svg-node.is-highlighted rect,
++.nax-svg-node.is-search-match rect {
++    stroke: var(--color-aqua);
++    stroke-width: 2.5px;
++    filter: drop-shadow(0 0 6px rgba(0, 192, 239, 0.55));
++}
++
++.nax-svg-link {
++    fill: none;
++    stroke-linecap: round;
++}
++
++/* Plugin 2: Mermaid Stage (.nax-mermaid-stage) */
++.nax-mermaid-stage {
++    position: relative;
++    width: 100%;
++    height: 100%;
++    overflow: auto;
++    padding: 16px;
++    box-sizing: border-box;
++}
++
++.nax-mermaid-banner {
++    display: flex;
++    align-items: center;
++    justify-content: space-between;
++    gap: 10px;
++    padding: 8px 12px;
++    margin-bottom: 10px;
++    border-radius: 4px;
++    background-color: #fff8e6;
++    border: 1px solid #f39c12;
++    color: #8a5a00;
++    font-size: 12.5px;
++}
++
++/* Plugin 3: HTML Nodes Stage (.nax-html-stage, .nax-html-card, .nax-port-chip, .nax-cluster-card) */
++.nax-html-stage {
++    position: relative;
++    width: 100%;
++    height: 100%;
++    overflow: hidden;
++    cursor: grab;
++    user-select: none;
++    touch-action: none;
++}
++
++.nax-html-stage:active {
++    cursor: grabbing;
++}
++
++.nax-html-world {
++    position: absolute;
++    top: 0;
++    left: 0;
++    transform-origin: 0 0;
++    will-change: transform;
++}
++
++.nax-html-links-svg {
++    position: absolute;
++    top: 0;
++    left: 0;
++    overflow: visible;
++    pointer-events: none;
++}
++
++.nax-html-card {
++    position: absolute;
++    width: 190px;
++    height: 42px;
++    box-sizing: border-box;
++    display: flex;
++    align-items: center;
++    gap: 6px;
++    padding: 4px 8px;
++    background-color: #ffffff;
++    border: 1px solid #cbd5e1;
++    border-left: 4px solid var(--color-green);
++    border-radius: 6px;
++    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
++    cursor: pointer;
++    font-size: 12px;
++    overflow: hidden;
++    transition: box-shadow 0.12s ease, border-color 0.12s ease;
++}
++
++.nax-html-card:hover {
++    box-shadow: 0 3px 10px rgba(0, 192, 239, 0.28);
++    border-color: var(--color-aqua);
++}
++
++.nax-html-card.is-highlighted,
++.nax-html-card.is-search-match,
++.nax-html-card.highlightedNode {
++    border-color: var(--color-aqua);
++    box-shadow: 0 0 0 2px rgba(0, 192, 239, 0.35), 0 4px 12px rgba(0, 192, 239, 0.25);
++}
++
++.nax-html-card.status-online { border-left-color: var(--color-green); }
++.nax-html-card.status-down { border-left-color: var(--color-red); }
++.nax-html-card.status-flapping { border-left-color: var(--color-yellow); }
++.nax-html-card.status-sleeping { border-left-color: var(--color-aqua); }
++.nax-html-card.status-offline,
++.nax-html-card.status-archived { border-left-color: var(--color-gray); }
++
++.nax-port-chip {
++    display: inline-flex;
++    align-items: center;
++    gap: 3px;
++    padding: 1px 5px;
++    font-size: 10.5px;
++    font-weight: 700;
++    line-height: 1.2;
++    color: #334155;
++    background-color: #e2e8f0;
++    border-radius: 4px;
++    flex-shrink: 0;
++}
++
++.nax-cluster-card {
++    position: absolute;
++    width: 190px;
++    min-height: 42px;
++    box-sizing: border-box;
++    display: flex;
++    flex-direction: column;
++    justify-content: center;
++    padding: 4px 8px;
++    background-color: #fffbeb;
++    border: 1.5px dashed var(--color-yellow);
++    border-left: 4px solid var(--color-yellow);
++    border-radius: 6px;
++    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
++    cursor: pointer;
++    font-size: 11.5px;
++}
++
++.nax-cluster-card:hover {
++    border-color: var(--color-aqua);
++    box-shadow: 0 3px 10px rgba(243, 156, 18, 0.28);
++}
++
++.nax-cluster-pager {
++    display: inline-flex;
++    align-items: center;
++    gap: 4px;
++    margin-top: 2px;
++    font-size: 10px;
++}
++
++/* Plugin 4: Canvas 2D Stage (.nax-canvas-stage, #naxCanvasMinimap) */
++.nax-canvas-stage {
++    position: relative;
++    width: 100%;
++    height: 100%;
++    overflow: hidden;
++    user-select: none;
++    touch-action: none;
++}
++
++.nax-canvas-stage canvas {
++    display: block;
++    width: 100%;
++    height: 100%;
++    cursor: grab;
++}
++
++.nax-canvas-stage canvas:active {
++    cursor: grabbing;
++}
++
++#naxCanvasMinimap {
++    position: absolute;
++    right: 16px;
++    bottom: 16px;
++    width: 180px;
++    height: 120px;
++    background-color: rgba(255, 255, 255, 0.92);
++    border: 1px solid var(--color-lightblue);
++    border-radius: 6px;
++    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
++    z-index: 10;
++    cursor: crosshair;
++}
++
++
+diff --git a/front/css/dark-patch.css b/front/css/dark-patch.css
+index cf1fa675..df5227d1 100755
+--- a/front/css/dark-patch.css
++++ b/front/css/dark-patch.css
+@@ -796,3 +796,108 @@ table.dataTable tbody  tr.selected, table.dataTable tbody  tr  .selected
+   font-size: .85em;
+   cursor: pointer;
+ }
++
++/* -----------------------------------------------------------------------------
++   Network Map Host Shell & 4-Plugin Dark Theme Overrides (NETALERTXN-4..15)
++----------------------------------------------------------------------------- */
++.nax-netmap-toolbar {
++  background-color: #272c30;
++  border-color: #3d444b;
++  border-top-color: var(--color-aqua);
++  color: var(--color-lightgray);
++}
++
++.nax-netmap-toolbar-secondary {
++  border-top-color: #353c42;
++}
++
++#networkRendererTabs,
++.nax-renderer-tabs {
++  background-color: #1e2226;
++  border-color: #353c42;
++}
++
++.nax-renderer-tab-btn {
++  color: var(--color-lightgray);
++}
++
++.nax-renderer-tab-btn:hover {
++  color: #ffffff;
++  background-color: rgba(0, 192, 239, 0.16);
++}
++
++.nax-renderer-tab-item.active .nax-renderer-tab-btn,
++.nax-renderer-tab-btn.active {
++  color: #ffffff;
++  background-color: #007997;
++  border-color: var(--color-aqua);
++}
++
++.nax-toolbar-label,
++.nax-breadcrumb-label {
++  color: var(--color-lightgray);
++}
++
++.nax-toolbar-toggles {
++  background-color: #30383f;
++  border-color: #3d444b;
++}
++
++.nax-breadcrumb-item {
++  background-color: #353c42;
++  border-color: #485158;
++  color: var(--color-lightgray);
++}
++
++.nax-breadcrumb-item:hover {
++  background-color: #485158;
++  color: #ffffff;
++}
++
++.nax-breadcrumb-item.active {
++  background-color: #007997;
++  border-color: var(--color-aqua);
++  color: #ffffff;
++}
++
++#naxMapStatsBadge,
++.nax-map-stats-badge {
++  background-color: #1e2226;
++  border-color: #353c42;
++  color: var(--color-lightgray);
++}
++
++#networkTree.nax-map-viewport {
++  background-color: #21262a;
++  background-image: radial-gradient(#353c42 1px, transparent 1px);
++  border-color: #3d444b;
++}
++
++.nax-mermaid-banner {
++  background-color: #3b2e13;
++  border-color: #b1720c;
++  color: #f9d58b;
++}
++
++.nax-html-card {
++  background-color: #272c30;
++  border-color: #3d444b;
++  color: var(--color-lightgray);
++}
++
++.nax-port-chip {
++  background-color: #353c42;
++  color: #e2e8f0;
++}
++
++.nax-cluster-card {
++  background-color: #2d271a;
++  border-color: #b1720c;
++  color: var(--color-lightgray);
++}
++
++#naxCanvasMinimap {
++  background-color: rgba(30, 34, 38, 0.9);
++  border-color: var(--color-aqua);
++}
++
+diff --git a/front/js/network-events.js b/front/js/network-events.js
+index 9b97c8b6..12c62337 100644
+--- a/front/js/network-events.js
++++ b/front/js/network-events.js
+@@ -1,135 +1,181 @@
+ // network-events.js
+-// Event handlers and tree node click interactions
++// Event handlers, reactive in-memory filter bindings, and tree node click interactions
++
++const _naxEventsGlobal = (typeof window !== 'undefined') ? window : globalThis;
+ 
+ /**
+  * Handle network node click - select correct tab and scroll to appropriate content
+  * @param {HTMLElement} el - The clicked element
+  */
+-function handleNodeClick(el)
+-{
+-
+-  isNetworkDevice = $(el).data("devisnetworknodedynamic") == 1;
+-  targetTabMAC = ""
+-  thisDevMac= $(el).data("mac");
+-
+-  if (isNetworkDevice == false)
+-  {
+-    targetTabMAC = $(el).data("parentmac");
+-  } else
+-  {
+-    targetTabMAC = thisDevMac;
++function handleNodeClick(el) {
++  if (typeof $ !== 'function' || !el) return;
++
++  const isNetworkDevice = $(el).data("devisnetworknodedynamic") == 1 ||
++    $(el).attr("data-devIsNetworkNodeDynamic") == "1" ||
++    $(el).attr("data-devisnetworknodedynamic") == "1";
++  const thisDevMac = String($(el).data("mac") || $(el).attr("data-mac") || "").toLowerCase();
++  const parentMac = String($(el).data("parentmac") || $(el).attr("data-parentMac") || $(el).attr("data-parentmac") || "").toLowerCase();
++  const targetTabMAC = isNetworkDevice ? thisDevMac : parentMac;
++
++  if (typeof _naxEventsGlobal.NaxMapHost !== 'undefined' && _naxEventsGlobal.NaxMapHost && thisDevMac) {
++    _naxEventsGlobal.NaxMapHost.highlightNode(thisDevMac);
++  }
++
++  if (typeof ensureNetworkTabLoaded === 'function' && targetTabMAC) {
++    ensureNetworkTabLoaded(targetTabMAC);
+   }
+ 
+-  var targetTab = $(`a[data-mytabmac="${targetTabMAC}"]`);
++  const targetTab = $(`a[data-mytabmac="${targetTabMAC}"]`);
+ 
+   if (targetTab.length) {
+-    // Simulate a click event on the target tab
+     targetTab.click();
+-
+-
+   }
+ 
+   if (isNetworkDevice) {
+-    // Smooth scroll to the tab content
+-    $('html, body').animate({
+-      scrollTop: targetTab.offset().top - 50
+-    }, 500); // Adjust the duration as needed
+-  }  else {
++    if (targetTab.length && typeof targetTab.offset === 'function' && targetTab.offset()) {
++      $('html, body').animate({
++        scrollTop: targetTab.offset().top - 50
++      }, 500);
++    }
++  } else if (targetTabMAC) {
+     $("tr.selected").removeClass("selected");
+     $(`tr[data-mac="${thisDevMac}"]`).addClass("selected");
+ 
+     const tableId = "table_leafs_" + targetTabMAC.replace(/:/g, '_');
+-    const $table = $(`#${tableId}`).DataTable();
++    const $tableEl = $(`#${tableId}`);
++    if (!$tableEl.length || !$.fn || typeof $.fn.DataTable !== 'function' || !$.fn.DataTable.isDataTable($tableEl)) {
++      return;
++    }
+ 
+-    // Find the row index (in the full data set) that matches
++    const $table = $tableEl.DataTable();
+     const rowIndex = $table
+       .rows()
+       .eq(0)
+-      .filter(function(idx) {
+-        return $table.row(idx).node().getAttribute("data-mac") === thisDevMac;
++      .filter(function (idx) {
++        const node = $table.row(idx).node();
++        return node && node.getAttribute("data-mac") === thisDevMac;
+       });
+ 
+     if (rowIndex.length > 0) {
+-      // Change to the page where this row is
+       $table.page(Math.floor(rowIndex[0] / $table.page.len())).draw(false);
+ 
+-      // Delay needed so the row is in the DOM after page draw
+       setTimeout(() => {
++        if (typeof $ !== 'function') return;
+         const rowNode = $table.row(rowIndex[0]).node();
+-        $(rowNode).addClass("selected");
+-
+-        // Smooth scroll to the row
+-        $('html, body').animate({
+-          scrollTop: $(rowNode).offset().top - 50
+-        }, 500);
++        if (rowNode) {
++          $(rowNode).addClass("selected");
++          if (typeof $(rowNode).offset === 'function' && $(rowNode).offset()) {
++            $('html, body').animate({
++              scrollTop: $(rowNode).offset().top - 50
++            }, 500);
++          }
++        }
+       }, 0);
+     }
+   }
+ }
+ 
+ /**
+- * Handle window resize events to recheck tab overflow
++ * Enable or disable #showArchived based on #showOffline state.
+  */
+-let resizeTimeout;
+-$(window).on('resize', function () {
+-  clearTimeout(resizeTimeout);
+-  resizeTimeout = setTimeout(() => {
+-    checkTabsOverflow();
+-  }, 100);
+-});
++function updateArchivedToggle() {
++  if (typeof $ !== 'function') return;
++  const isOfflineChecked = $('input[name="showOffline"], #showOffline').first().is(':checked');
++  const archivedToggle = $('input[name="showArchived"], #showArchived');
++
++  if (!isOfflineChecked) {
++    archivedToggle.prop('checked', false);
++    archivedToggle.prop('disabled', true);
++    if (typeof setCache === 'function' && typeof CACHE_KEYS !== 'undefined') {
++      setCache(CACHE_KEYS.SHOW_ARCHIVED, false);
++    }
++  } else {
++    archivedToggle.prop('disabled', false);
++  }
++}
+ 
+ /**
+- * Initialize page on document ready
+- * Sets up toggle filters and event handlers
++ * Bind reactive in-memory filter handlers to #showOffline and #showArchived
++ * without triggering a full page refresh.
+  */
+-$(document).ready(function () {
+-  // Restore cached values on load
+-  const cachedOffline = getCache(CACHE_KEYS.SHOW_OFFLINE);
+-  if (cachedOffline !== null) {
+-    $('input[name="showOffline"]').prop('checked', cachedOffline === 'true');
++function bindNetworkFilterEvents() {
++  if (typeof $ !== 'function') return;
++
++  const cachedOffline = typeof getCache === 'function' && typeof CACHE_KEYS !== 'undefined'
++    ? getCache(CACHE_KEYS.SHOW_OFFLINE)
++    : null;
++  if (cachedOffline !== null && cachedOffline !== '') {
++    $('input[name="showOffline"], #showOffline').prop('checked', cachedOffline === 'true');
+   }
+ 
+-  const cachedArchived = getCache(CACHE_KEYS.SHOW_ARCHIVED);
+-  if (cachedArchived !== null) {
+-    $('input[name="showArchived"]').prop('checked', cachedArchived === 'true');
++  const cachedArchived = typeof getCache === 'function' && typeof CACHE_KEYS !== 'undefined'
++    ? getCache(CACHE_KEYS.SHOW_ARCHIVED)
++    : null;
++  if (cachedArchived !== null && cachedArchived !== '') {
++    $('input[name="showArchived"], #showArchived').prop('checked', cachedArchived === 'true');
+   }
+ 
+-  // Function to enable/disable showArchived based on showOffline
+-  function updateArchivedToggle() {
+-    const isOfflineChecked = $('input[name="showOffline"]').is(':checked');
+-    const archivedToggle = $('input[name="showArchived"]');
+-
+-    if (!isOfflineChecked) {
+-      archivedToggle.prop('checked', false);
+-      archivedToggle.prop('disabled', true);
+-      setCache(CACHE_KEYS.SHOW_ARCHIVED, false);
+-    } else {
+-      archivedToggle.prop('disabled', false);
+-    }
+-  }
+-
+-  // Initial state on load
+   updateArchivedToggle();
+ 
+-  // Bind change event for both toggles
+-  $('input[name="showOffline"], input[name="showArchived"]').on('change', function () {
+-    const name = $(this).attr('name');
+-    const value = $(this).is(':checked');
+-    // setCache(name, value) works because CACHE_KEYS.SHOW_OFFLINE === 'showOffline'
+-    // and CACHE_KEYS.SHOW_ARCHIVED === 'showArchived' — matches the DOM input name attr.
+-    setCache(name, value);
+-
+-    // Update state of showArchived if showOffline changed
+-    if (name === 'showOffline') {
+-      updateArchivedToggle();
+-    }
++  $('input[name="showOffline"], input[name="showArchived"], #showOffline, #showArchived')
++    .off('change.naxFilters')
++    .on('change.naxFilters', function () {
++      const name = $(this).attr('name') || $(this).attr('id');
++      const value = $(this).is(':checked');
++
++      if (typeof setCache === 'function' && name) {
++        setCache(name, value);
++      }
++
++      if (name === 'showOffline') {
++        updateArchivedToggle();
++      }
++
++      const showOfflineNow = Boolean($('input[name="showOffline"], #showOffline').first().is(':checked'));
++      const showArchivedNow = showOfflineNow && Boolean($('input[name="showArchived"], #showArchived').first().is(':checked'));
++
++      _naxEventsGlobal.showOffline = showOfflineNow;
++      _naxEventsGlobal.showArchived = showArchivedNow;
++
++      // Re-filter in-memory via NaxMapHost without reloading the page
++      if (typeof _naxEventsGlobal.NaxMapHost !== 'undefined' &&
++          _naxEventsGlobal.NaxMapHost &&
++          typeof _naxEventsGlobal.NaxMapHost.applyFilters === 'function') {
++        _naxEventsGlobal.NaxMapHost.applyFilters({
++          showOffline: showOfflineNow,
++          showArchived: showArchivedNow
++        });
++      }
++    });
++}
+ 
+-    // Refresh page after a brief delay to ensure cache is written
+-    setTimeout(() => {
+-      location.reload();
++/**
++ * Handle window resize events to recheck tab overflow
++ */
++let resizeTimeout;
++if (typeof $ === 'function' && typeof window !== 'undefined') {
++  $(window).on('resize', function () {
++    clearTimeout(resizeTimeout);
++    resizeTimeout = setTimeout(() => {
++      if (typeof checkTabsOverflow === 'function') {
++        checkTabsOverflow();
++      }
+     }, 100);
+   });
+ 
+-  // init pop up hover  boxes for device details
+-  initHoverNodeInfo();
+-});
++  $(document).ready(function () {
++    bindNetworkFilterEvents();
++
++    if (typeof initHoverNodeInfo === 'function') {
++      initHoverNodeInfo();
++    }
++  });
++}
++
++if (typeof module !== 'undefined' && module.exports) {
++  module.exports = {
++    handleNodeClick,
++    updateArchivedToggle,
++    bindNetworkFilterEvents
++  };
++}
+diff --git a/front/js/network-init.js b/front/js/network-init.js
+index 173b0a89..d6aea71f 100644
+--- a/front/js/network-init.js
++++ b/front/js/network-init.js
+@@ -1,22 +1,40 @@
+ // network-init.js
+ // Main initialization and data loading logic for network topology
+ 
++const _naxInitGlobal = (typeof window !== 'undefined') ? window : globalThis;
++
+ // Global variables needed by other modules
+ var networkDeviceTypes = "";
+ var showArchived = false;
+-var showOffline = false;
++var showOffline = true;
+ 
+ /**
+  * Initialize network topology on page load
+- * Fetches all devices and sets up the tree visualization
++ * Coordinates NaxMapHost, synthetic scale overrides, and live device loading
+  */
+ function initNetworkTopology() {
+-  networkDeviceTypes = getSetting("NETWORK_DEVICE_TYPES").replace("[", "").replace("]", "");
+-  showArchived = getCache(CACHE_KEYS.SHOW_ARCHIVED) === "true";
+-  showOffline = getCache(CACHE_KEYS.SHOW_OFFLINE) === "true";
+-
+-  console.log('showArchived:', showArchived);
+-  console.log('showOffline:', showOffline);
++  const rawDeviceTypes = (typeof getSetting === 'function') ? getSetting("NETWORK_DEVICE_TYPES") : "";
++  networkDeviceTypes = String(rawDeviceTypes || "").replace("[", "").replace("]", "");
++
++  const cachedArchived = (typeof getCache === 'function' && typeof CACHE_KEYS !== 'undefined')
++    ? getCache(CACHE_KEYS.SHOW_ARCHIVED)
++    : "";
++  const cachedOffline = (typeof getCache === 'function' && typeof CACHE_KEYS !== 'undefined')
++    ? getCache(CACHE_KEYS.SHOW_OFFLINE)
++    : "";
++
++  showOffline = (cachedOffline === "" || cachedOffline === null) ? true : (cachedOffline === "true");
++  showArchived = showOffline && (cachedArchived === "true");
++
++  // Initialize NaxMapHost shell (resolves ?renderer=... & ?synthetic=... URL params)
++  if (typeof _naxInitGlobal.NaxMapHost !== 'undefined' && _naxInitGlobal.NaxMapHost) {
++    _naxInitGlobal.NaxMapHost.init();
++    if (_naxInitGlobal.NaxMapHost.getState().syntheticScale > 0) {
++      if (typeof hideSpinner === 'function') {
++        hideSpinner();
++      }
++    }
++  }
+ 
+   // Always get all devices
+   const rawSql = `
+@@ -36,13 +54,15 @@ function initNetworkTopology() {
+     FROM DevicesView a
+   `;
+ 
++  if (typeof getAuthContext !== 'function') {
++    return;
++  }
+ 
+   const { token: apiToken, apiBase, authHeader } = getAuthContext();
+ 
+   // Verify token is available before making API call
+   if (!apiToken || apiToken.trim() === '') {
+     console.error("API_TOKEN not available. Settings may not be loaded yet. Retrying in 500ms...");
+-    // Retry after a short delay to allow settings to load
+     setTimeout(() => {
+       initNetworkTopology();
+     }, 500);
+@@ -57,15 +77,13 @@ function initNetworkTopology() {
+     headers: { ...authHeader, "Content-Type": "application/json" },
+     data: JSON.stringify({ rawSql: btoa(unescape(encodeURIComponent(rawSql))) }),
+     contentType: "application/json",
+-    success: function(data) {
+-      console.log(data);
+-
++    success: function (data) {
+       const allDevices = data.results || [];
+ 
+-      console.log(allDevices);
+-
+       if (!allDevices || allDevices.length === 0) {
+-        showModalOK(getString('Gen_Warning'), getString('Network_NoDevices'));
++        if (!_naxInitGlobal.NaxMapHost || _naxInitGlobal.NaxMapHost.getState().syntheticScale === 0) {
++          showModalOK(getString('Gen_Warning'), getString('Network_NoDevices'));
++        }
+         return;
+       }
+ 
+@@ -73,33 +91,33 @@ function initNetworkTopology() {
+       let archivedCount = 0;
+       let offlineCount = 0;
+ 
+-      allDevices.forEach(device => {
+-        if (parseInt(device.devIsArchived) === 1) archivedCount++;
+-        if (parseInt(device.devPresentLastScan) === 0 && parseInt(device.devIsArchived) === 0) offlineCount++;
++      allDevices.forEach((device) => {
++        if (parseInt(device.devIsArchived, 10) === 1) archivedCount++;
++        if (parseInt(device.devPresentLastScan, 10) === 0 && parseInt(device.devIsArchived, 10) === 0) offlineCount++;
+       });
+ 
+-      if(archivedCount > 0)
+-      {
++      if (archivedCount > 0) {
+         $('#showArchivedNumber').text(`(${archivedCount})`);
+       }
+ 
+-      if(offlineCount > 0)
+-      {
++      if (offlineCount > 0) {
+         $('#showOfflineNumber').text(`(${offlineCount})`);
+       }
+ 
+-      // Now apply UI filter based on toggles (always keep root)
+-      const filteredDevices = allDevices.filter(device => {
++      // Apply UI filter based on toggles (always keep root)
++      const filteredDevices = allDevices.filter((device) => {
+         const isRoot = (device.devMac || '').toLowerCase() === 'internet';
+ 
+         if (isRoot) return true;
+-        if (!showArchived && parseInt(device.devIsArchived) === 1) return false;
+-        if (!showOffline && parseInt(device.devPresentLastScan) === 0) return false;
++        if (!showArchived && parseInt(device.devIsArchived, 10) === 1) return false;
++        if (!showOffline && parseInt(device.devPresentLastScan, 10) === 0) return false;
+         return true;
+       });
+ 
+       // Sort filtered devices
+-      const orderTopologyBy = createArray(getSetting("UI_TOPOLOGY_ORDER"));
++      const orderTopologyBy = typeof createArray === 'function'
++        ? createArray(getSetting("UI_TOPOLOGY_ORDER"))
++        : ['Name'];
+       const devicesSorted = filteredDevices.sort((a, b) => {
+         const parsePort = (port) => {
+           const parsed = parseInt(port, 10);
+@@ -107,32 +125,47 @@ function initNetworkTopology() {
+         };
+ 
+         switch (orderTopologyBy[0]) {
+-          case "Name":
+-            // ensuring string
++          case "Name": {
+             const nameA = (a.devName ?? "").toString();
+             const nameB = (b.devName ?? "").toString();
+             const nameCompare = nameA.localeCompare(nameB);
+             return nameCompare !== 0
+               ? nameCompare
+               : parsePort(a.devParentPort) - parsePort(b.devParentPort);
++          }
+ 
+           case "Port":
+             return parsePort(a.devParentPort) - parsePort(b.devParentPort);
+ 
+           default:
+-            return a.rowid - b.rowid;
++            return (a.rowid || 0) - (b.rowid || 0);
+         }
+       });
+ 
+       setCache(CACHE_KEYS.DEVICES_TOPOLOGY, JSON.stringify(devicesSorted));
+       deviceListGlobal = devicesSorted;
+ 
+-      // Render filtered result
+-      initTree(getHierarchy());
+-      loadNetworkNodes();
+-      attachTreeEvents();
++      // Provide full unfiltered device list to NaxMapHost so reactive filter toggles work in-memory
++      if (typeof _naxInitGlobal.NaxMapHost !== 'undefined' && _naxInitGlobal.NaxMapHost) {
++        _naxInitGlobal.NaxMapHost.setDevices(allDevices, true);
++        if (_naxInitGlobal.NaxMapHost.getState().syntheticScale === 0) {
++          if (typeof loadNetworkNodes === 'function') {
++            loadNetworkNodes();
++          }
++          if (typeof attachTreeEvents === 'function') {
++            attachTreeEvents();
++          }
++          if (typeof hideSpinner === 'function') {
++            hideSpinner();
++          }
++        }
++      } else {
++        initTree(getHierarchy());
++        loadNetworkNodes();
++        attachTreeEvents();
++      }
+     },
+-    error: function(xhr, status, error) {
++    error: function (xhr, status, error) {
+       console.error("Error loading topology data:", status, error);
+       if (xhr.status === 401) {
+         console.error("Authorization failed! API_TOKEN may be invalid. Check that API_TOKEN setting is correct and not empty.");
+@@ -143,10 +176,17 @@ function initNetworkTopology() {
+ }
+ 
+ // Initialize on page load
+-$(document).ready(function () {
+-  // show spinning icon
+-  showSpinner();
++if (typeof $ === 'function' && typeof document !== 'undefined') {
++  $(document).ready(function () {
++    if (typeof showSpinner === 'function') {
++      showSpinner();
++    }
++    initNetworkTopology();
++  });
++}
+ 
+-  // Start loading the network topology
+-  initNetworkTopology();
+-});
++if (typeof module !== 'undefined' && module.exports) {
++  module.exports = {
++    initNetworkTopology
++  };
++}
+diff --git a/front/js/network-tabs.js b/front/js/network-tabs.js
+index c7e6db02..c2ef1c11 100644
+--- a/front/js/network-tabs.js
++++ b/front/js/network-tabs.js
+@@ -1,96 +1,234 @@
+ // network-tabs.js
+-// Tab management and tab content rendering functions
++// Tab management and lazy-loaded tab content rendering functions
++
++const _naxTabsGlobal = (typeof window !== 'undefined') ? window : globalThis;
++
++/**
++ * Set of lowercase MAC addresses whose bottom Connected Devices DataTable
++ * has already been fetched via loadConnectedDevices(mac).
++ * Prevents 200+ concurrent /dbquery/read requests on initial page load.
++ * @type {Set<string>}
++ */
++var loadedNetworkTabs = new Set();
++if (_naxTabsGlobal) {
++  _naxTabsGlobal.loadedNetworkTabs = loadedNetworkTabs;
++}
++
++function getBottomNavTabsSelector() {
++  if (typeof $ !== 'function') return null;
++  const $scoped = $('.networkTable .nav-tabs');
++  if ($scoped && $scoped.length > 0) {
++    return $scoped;
++  }
++  return $('.nav-tabs');
++}
++
++function getBottomTabContentSelector() {
++  if (typeof $ !== 'function') return null;
++  const $scoped = $('.networkTable .tab-content');
++  if ($scoped && $scoped.length > 0) {
++    return $scoped;
++  }
++  return $('.tab-content');
++}
++
++/**
++ * Lazily load connected devices for a single bottom network node tab at most once.
++ *
++ * @param {string} mac
++ * @returns {boolean} True if loadConnectedDevices was invoked, false if already loaded
++ */
++function ensureNetworkTabLoaded(mac) {
++  if (!mac || typeof mac !== 'string') {
++    return false;
++  }
++  const normMac = mac.trim().toLowerCase();
++  if (!normMac || loadedNetworkTabs.has(normMac)) {
++    return false;
++  }
++  loadedNetworkTabs.add(normMac);
++
++  const loader = (typeof loadConnectedDevices === 'function')
++    ? loadConnectedDevices
++    : (_naxTabsGlobal && typeof _naxTabsGlobal.loadConnectedDevices === 'function'
++      ? _naxTabsGlobal.loadConnectedDevices
++      : null);
++
++  if (loader) {
++    loader(normMac);
++  }
++  return true;
++}
++
++/**
++ * Resolve which node in `nodes` should be active initially based on `?mac=` URL query,
++ * cached `activeNetworkTab`, or fallback to the first node (`nodes[0]`).
++ *
++ * @param {Array<Object>} nodes
++ * @returns {{ activeIndex: number, activeMac: string }}
++ */
++function resolveActiveNetworkTab(nodes) {
++  const list = Array.isArray(nodes) ? nodes : [];
++  if (list.length === 0) {
++    return { activeIndex: -1, activeMac: '' };
++  }
++
++  let targetTabId = '';
++  const queryMac = (typeof getQueryString === 'function') ? getQueryString('mac') : '';
++  if (queryMac) {
++    targetTabId = `${String(queryMac).replace(/:/g, '_').toLowerCase()}_id`;
++  } else if (typeof getCache === 'function') {
++    const cachedTab = getCache('activeNetworkTab');
++    const emptyCheck = (typeof emptyArr !== 'undefined' && Array.isArray(emptyArr))
++      ? emptyArr
++      : ['', null, undefined, 'null', 'undefined'];
++    if (cachedTab && !emptyCheck.includes(cachedTab)) {
++      targetTabId = String(cachedTab).toLowerCase();
++    }
++  }
++
++  if (targetTabId) {
++    for (let i = 0; i < list.length; i++) {
++      const nodeMac = String(list[i]?.devMac || '').toLowerCase();
++      const candidateId = `${nodeMac.replace(/:/g, '_')}_id`;
++      if (candidateId === targetTabId) {
++        return { activeIndex: i, activeMac: nodeMac };
++      }
++    }
++  }
++
++  const firstMac = String(list[0]?.devMac || '').toLowerCase();
++  return { activeIndex: 0, activeMac: firstMac };
++}
+ 
+ /**
+  * Render network tabs from nodes
+  * @param {Array} nodes - Array of network node objects
+  */
+ function renderNetworkTabs(nodes) {
++  const list = Array.isArray(nodes) ? nodes : [];
++  const { activeIndex } = resolveActiveNetworkTab(list);
+   let html = '';
+-  nodes.forEach((node, i) => {
++
++  list.forEach((node, i) => {
+     const iconClass = node.devPresentLastScan == 1 ? "text-green" :
+                       (node.devIsSleeping == 1 ? "text-aqua" :
+                       (node.devAlertDown == 1 ? "text-red" : "text-gray50"));
+ 
+     const portLabel = node.node_ports_count ? ` (${node.node_ports_count})` : '';
+-    const icon = safeAtob(node.devIcon);
+-    const id = node.devMac.replace(/:/g, '_');
++    const rawIcon = typeof safeAtob === 'function' ? safeAtob(node.devIcon) : '';
++    const icon = typeof sanitizeSvgIcon === 'function' ? sanitizeSvgIcon(rawIcon) : rawIcon;
++    const id = String(node.devMac || '').replace(/:/g, '_').toLowerCase();
++    const escapedTitle = typeof encodeSpecialChars === 'function'
++      ? encodeSpecialChars(node.devName)
++      : String(node.devName || '');
++    const isActive = (activeIndex >= 0 ? i === activeIndex : i === 0);
+ 
+     html += `
+-      <li class="networkNodeTabHeaders ${i === 0 ? 'active' : ''}">
+-        <a href="#${id}" data-mytabmac="${node.devMac}" id="${id}_id" data-toggle="tab" title="${encodeSpecialChars(node.devName)}">
++      <li class="networkNodeTabHeaders ${isActive ? 'active' : ''}">
++        <a href="#${id}" data-mytabmac="${node.devMac}" id="${id}_id" data-toggle="tab" title="${escapedTitle}">
+           <div class="icon ${iconClass}">${icon}</div>
+-          <span class="node-name">${encodeSpecialChars(node.devName)}</span>${portLabel}
++          <span class="node-name">${escapedTitle}</span>${portLabel}
+         </a>
+       </li>`;
+   });
+ 
+-  $('.nav-tabs').html(html);
++  const $navTabs = getBottomNavTabsSelector();
++  if ($navTabs) {
++    $navTabs.html(html);
++  }
+ 
+-  // populate tabs
+-  renderNetworkTabContent(nodes);
++  // Populate tab panes and load ONLY the active tab's connected devices
++  renderNetworkTabContent(list);
+ 
+-  // init selected (first) tab
++  // Initialize selected tab and bind lazy-load events
+   initTab();
+ 
+-  // init selected node highlighting
+-  initSelectedNodeHighlighting()
++  // Initialize selected node highlighting
++  initSelectedNodeHighlighting();
+ 
+   // Register events on tab change
+-  $('a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
+-    initSelectedNodeHighlighting()
+-  });
++  if (typeof $ === 'function') {
++    $('a[data-toggle="tab"]').on('shown.bs.tab click', function (e) {
++      const tabEl = e && e.currentTarget ? e.currentTarget : (e && e.target ? e.target : this);
++      const mac = $(tabEl).attr('data-mytabmac') || $(tabEl).data('mytabmac');
++      if (mac) {
++        ensureNetworkTabLoaded(String(mac));
++      }
++      initSelectedNodeHighlighting();
++    });
++  }
+ }
+ 
+ /**
+- * Render content for each network tab
++ * Render content for each network tab with lazy-loading for inactive tabs.
++ * Only the single active tab invokes loadConnectedDevices(node.devMac) on startup.
++ *
+  * @param {Array} nodes - Array of network node objects
+  */
+ function renderNetworkTabContent(nodes) {
+-  $('.tab-content').empty();
++  const list = Array.isArray(nodes) ? nodes : [];
++  loadedNetworkTabs.clear();
+ 
+-  nodes.forEach((node, i) => {
+-    const id = node.devMac.replace(/:/g, '_').toLowerCase();
++  const $tabContent = getBottomTabContentSelector();
++  if ($tabContent && typeof $tabContent.empty === 'function') {
++    $tabContent.empty();
++  }
+ 
+-    const badge = badgeFromDevice(node);
++  if (list.length === 0) {
++    return;
++  }
+ 
+-    const badgeHtml = `<a href="${badge.url}" class="badge ${badge.cssClass}">${badge.iconHtml} ${badge.label}</a>`;
+-    const parentId = node.devParentMAC.replace(/:/g, '_');
++  const { activeIndex, activeMac } = resolveActiveNetworkTab(list);
++  const strFn = typeof getString === 'function' ? getString : (k) => k;
++  const encFn = typeof encodeSpecialChars === 'function' ? encodeSpecialChars : (s) => String(s ?? '');
++  const badgeFn = typeof badgeFromDevice === 'function'
++    ? badgeFromDevice
++    : () => ({ url: '#', cssClass: 'bg-green', iconHtml: '', label: 'Online' });
++  const devDataFn = typeof getDevDataByMac === 'function' ? getDevDataByMac : () => '';
++
++  list.forEach((node, i) => {
++    const nodeMac = String(node.devMac || '').toLowerCase();
++    const id = nodeMac.replace(/:/g, '_');
+ 
+-    isRootNode = node.devParentMAC == "";
++    const badge = badgeFn(node);
++    const badgeHtml = `<a href="${badge.url}" class="badge ${badge.cssClass}">${badge.iconHtml} ${badge.label}</a>`;
++    const parentMac = String(node.devParentMAC || '');
++    const isRootNode = parentMac === '';
++    const isActive = (activeIndex >= 0 ? i === activeIndex : i === 0);
+ 
+     const paneHtml = `
+-              <div class="tab-pane box box-aqua box-body ${i === 0 ? 'active' : ''}" id="${id}">
+-                <h5><i class="fa fa-server"></i> ${getString('Network_Node')}</h5>
++              <div class="tab-pane box box-aqua box-body ${isActive ? 'active' : ''}" id="${id}">
++                <h5><i class="fa fa-server"></i> ${strFn('Network_Node')}</h5>
+ 
+                 <div class="mb-3 row">
+-                  <label class="col-sm-3 col-form-label fw-bold">${getString('DevDetail_Tab_Details')}</label>
++                  <label class="col-sm-3 col-form-label fw-bold">${strFn('DevDetail_Tab_Details')}</label>
+                   <div class="col-sm-9">
+-                    <a href="./deviceDetails.php?mac=${node.devMac}" target="_blank" class="anonymize">${encodeSpecialChars(node.devName)}</a>
++                    <a href="./deviceDetails.php?mac=${nodeMac}" target="_blank" class="anonymize">${encFn(node.devName)}</a>
+                   </div>
+                 </div>
+ 
+                 <div class="mb-3 row">
+                   <label class="col-sm-3 col-form-label fw-bold">MAC</label>
+-                  <div class="col-sm-9 anonymize">${node.devMac}</div>
++                  <div class="col-sm-9 anonymize">${nodeMac}</div>
+                 </div>
+ 
+                 <div class="mb-3 row">
+-                  <label class="col-sm-3 col-form-label fw-bold">${getString('Device_TableHead_Type')}</label>
+-                  <div class="col-sm-9">${node.devType}</div>
++                  <label class="col-sm-3 col-form-label fw-bold">${strFn('Device_TableHead_Type')}</label>
++                  <div class="col-sm-9">${encFn(node.devType || '')}</div>
+                 </div>
+ 
+                 <div class="mb-3 row">
+-                  <label class="col-sm-3 col-form-label fw-bold">${getString('Device_TableHead_Status')}</label>
++                  <label class="col-sm-3 col-form-label fw-bold">${strFn('Device_TableHead_Status')}</label>
+                   <div class="col-sm-9">${badgeHtml}</div>
+                 </div>
+ 
+                 <div class="mb-3 row">
+-                  <label class="col-sm-3 col-form-label fw-bold">${getString('Network_Parent')}</label>
++                  <label class="col-sm-3 col-form-label fw-bold">${strFn('Network_Parent')}</label>
+                   <div class="col-sm-9">
+                     ${isRootNode ? '' : `<a class="anonymize" href="#">`}
+-                      <span my-data-mac="${node.devParentMAC}" data-mac="${node.devParentMAC}" data-devIsNetworkNodeDynamic="1" onclick="handleNodeClick(this)">
+-                        ${isRootNode ? getString('Network_Root') : encodeSpecialChars(getDevDataByMac(node.devParentMAC, "devName"))}
++                      <span my-data-mac="${parentMac}" data-mac="${parentMac}" data-devIsNetworkNodeDynamic="1" onclick="handleNodeClick(this)">
++                        ${isRootNode ? strFn('Network_Root') : encFn(devDataFn(parentMac, "devName"))}
+                       </span>
+                     ${isRootNode ? '' : `</a>`}
+                   </div>
+@@ -99,77 +237,94 @@ function renderNetworkTabContent(nodes) {
+                 <div class="box box-aqua box-body" id="connected">
+                   <h5>
+                     <i class="fa fa-sitemap fa-rotate-270"></i>
+-                    ${getString('Network_Connected')}
++                    ${strFn('Network_Connected')}
+                   </h5>
+ 
+-                  <div id="leafs_${id}" class="table-responsive"></div>
++                  <div id="leafs_${id}" class="table-responsive" data-lazy-mac="${nodeMac}"></div>
+                 </div>
+               </div>
+             `;
+ 
+-    $('.tab-content').append(paneHtml);
+-    loadConnectedDevices(node.devMac);
++    if ($tabContent && typeof $tabContent.append === 'function') {
++      $tabContent.append(paneHtml);
++    }
+   });
++
++  // Eagerly load connected devices ONLY for the single active tab
++  if (activeMac) {
++    ensureNetworkTabLoaded(activeMac);
++  }
+ }
+ 
+ /**
+  * Initialize the active tab based on cache or query parameter
+  */
+-function initTab()
+-{
+-  key = "activeNetworkTab"
+-
+-  // default selection
+-  selectedTab = "Internet_id"
++function initTab() {
++  const key = "activeNetworkTab";
++  let selectedTab = "internet_id";
+ 
+-  // the #target from the url
+-  target = getQueryString('mac')
++  const target = (typeof getQueryString === 'function') ? getQueryString('mac') : '';
+ 
+-  // update cookie if target specified
+-  if(target != "")
+-  {
+-    setCache(key, target.replaceAll(":","_")+'_id') // _id is added so it doesn't conflict with AdminLTE tab behavior
++  if (target !== "") {
++    selectedTab = `${target.replaceAll(":", "_").toLowerCase()}_id`;
++    if (typeof setCache === 'function') {
++      setCache(key, selectedTab);
++    }
+   }
+ 
+-  // get the tab id from the cookie (already overridden by the target)
+-  if(!emptyArr.includes(getCache(key)))
+-  {
++  const emptyCheck = (typeof emptyArr !== 'undefined' && Array.isArray(emptyArr))
++    ? emptyArr
++    : ['', null, undefined, 'null', 'undefined'];
++
++  if (typeof getCache === 'function' && !emptyCheck.includes(getCache(key))) {
+     selectedTab = getCache(key);
+   }
+ 
+-  // Activate panel
+-  $('.nav-tabs a[id='+ selectedTab +']').tab('show');
+-
+-  // When changed save new current tab
+-  $('a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
+-    setCache(key, $(e.target).attr('id'))
+-  });
++  if (typeof $ === 'function') {
++    const $tabLink = $(`.nav-tabs a[id="${selectedTab}"], .nav-tabs a[id="${String(selectedTab).toLowerCase()}"]`).first();
++    if ($tabLink && $tabLink.length && typeof $tabLink.tab === 'function') {
++      $tabLink.tab('show');
++      const mac = $tabLink.attr('data-mytabmac') || $tabLink.data('mytabmac');
++      if (mac) {
++        ensureNetworkTabLoaded(String(mac));
++      }
++    }
+ 
++    $('a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
++      const targetEl = e && e.target ? e.target : this;
++      const newId = $(targetEl).attr('id');
++      if (newId && typeof setCache === 'function') {
++        setCache(key, newId);
++      }
++      const mac = $(targetEl).attr('data-mytabmac') || $(targetEl).data('mytabmac');
++      if (mac) {
++        ensureNetworkTabLoaded(String(mac));
++      }
++    });
++  }
+ }
+ 
+ /**
+  * Highlight the currently selected node in the tree
+  */
+-function initSelectedNodeHighlighting()
+-{
+-
+-  var currentNodeMac = $(".networkNodeTabHeaders.active a").data("mytabmac");
+-
+-  // change highlighted node in the tree
+-  selNode = $("#networkTree .highlightedNode")[0]
++function initSelectedNodeHighlighting() {
++  if (typeof $ !== 'function') return;
+ 
+-  console.log(selNode)
++  const currentNodeMac = $(".networkNodeTabHeaders.active a").data("mytabmac");
+ 
+-  if(selNode)
+-  {
+-    $(selNode).attr('class',  $(selNode).attr('class').replace('highlightedNode'))
++  if (typeof _naxTabsGlobal.NaxMapHost !== 'undefined' && _naxTabsGlobal.NaxMapHost && currentNodeMac) {
++    _naxTabsGlobal.NaxMapHost.highlightNode(String(currentNodeMac));
+   }
+ 
+-  newSelNode = $("#networkTree div[data-mac='"+currentNodeMac+"']")[0]
+-
+-  console.log(newSelNode)
++  const selNode = $("#networkTree .highlightedNode")[0];
++  if (selNode) {
++    $(selNode).attr('class', ($(selNode).attr('class') || '').replace('highlightedNode', '').trim());
++  }
+ 
+-  $(newSelNode).attr('class',  $(newSelNode).attr('class') + ' highlightedNode')
++  const newSelNode = $(`#networkTree div[data-mac='${currentNodeMac}']`)[0];
++  if (newSelNode) {
++    $(newSelNode).attr('class', `${$(newSelNode).attr('class') || ''} highlightedNode`);
++  }
+ }
+ 
+ /**
+@@ -178,9 +333,6 @@ function initSelectedNodeHighlighting()
+  * @param {string} action - 'assign' or 'unassign'
+  */
+ function updateLeaf(leafMac, action) {
+-  console.log(leafMac); // child
+-  console.log(action);  // action
+-
+   const nodeMac = $(".networkNodeTabHeaders.active a").data("mytabmac") || "";
+ 
+   if (action === "assign") {
+@@ -190,13 +342,15 @@ function updateLeaf(leafMac, action) {
+       showMessage(getString("Network_Cant_Assign"));
+     } else {
+       saveData("updateNetworkLeaf", leafMac, nodeMac);
+-      setTimeout(() => location.reload(), 500);
++      loadedNetworkTabs.delete(String(nodeMac).toLowerCase());
++      ensureNetworkTabLoaded(String(nodeMac));
+     }
+-
+   } else if (action === "unassign") {
+     saveData("updateNetworkLeaf", leafMac, "");
+-    setTimeout(() => location.reload(), 500);
+-
++    if (nodeMac) {
++      loadedNetworkTabs.delete(String(nodeMac).toLowerCase());
++      ensureNetworkTabLoaded(String(nodeMac));
++    }
+   } else {
+     console.warn("Unknown action:", action);
+   }
+@@ -207,10 +361,10 @@ function updateLeaf(leafMac, action) {
+  * Hides tab names when tabs overflow, shows them again when space is available
+  */
+ function checkTabsOverflow() {
+-  const $ul = $('.nav-tabs');
++  const $ul = getBottomNavTabsSelector();
++  if (!$ul || !$ul.length) return;
+   const $lis = $ul.find('li');
+ 
+-  // First measure widths with current state
+   let totalWidth = 0;
+   $lis.each(function () {
+     totalWidth += $(this).outerWidth(true);
+@@ -222,35 +376,33 @@ function checkTabsOverflow() {
+   if (isOverflowing) {
+     if (!$ul.hasClass('hide-node-names')) {
+       $ul.addClass('hide-node-names');
+-
+-      // Re-check: did hiding fix it?
+-      requestAnimationFrame(() => {
+-        let newTotal = 0;
+-        $lis.each(function () {
+-          newTotal += $(this).outerWidth(true);
+-        });
+-
+-        if (newTotal > $ul.width()) {
+-          // Still overflowing — do nothing, keep class
+-        }
+-      });
+     }
+-  } else {
+-    if ($ul.hasClass('hide-node-names')) {
+-      $ul.removeClass('hide-node-names');
+-
+-      // Re-check: did un-hiding break it?
++  } else if ($ul.hasClass('hide-node-names')) {
++    $ul.removeClass('hide-node-names');
++    if (typeof requestAnimationFrame === 'function') {
+       requestAnimationFrame(() => {
+         let newTotal = 0;
+         $lis.each(function () {
+           newTotal += $(this).outerWidth(true);
+         });
+-
+         if (newTotal > $ul.width()) {
+-          // Oops, that broke it — re-hide
+           $ul.addClass('hide-node-names');
+         }
+       });
+     }
+   }
+ }
++
++if (typeof module !== 'undefined' && module.exports) {
++  module.exports = {
++    loadedNetworkTabs,
++    ensureNetworkTabLoaded,
++    resolveActiveNetworkTab,
++    renderNetworkTabs,
++    renderNetworkTabContent,
++    initTab,
++    initSelectedNodeHighlighting,
++    updateLeaf,
++    checkTabsOverflow
++  };
++}
+diff --git a/front/network.php b/front/network.php
+index bf9df468..78faa90a 100755
+--- a/front/network.php
++++ b/front/network.php
+@@ -10,32 +10,129 @@
+     </a>
+   </span>
+ 
+-  <div id="toggleFilters" class="">
+-      <div class="checkbox icheck col-xs-12">
+-        <label>
+-          <input type="checkbox" name="showOffline" checked>
+-            <div style="margin-left: 10px; display: inline-block; vertical-align: top;">
+-              <?= lang('Network_ShowOffline');?>
+-              <span id="showOfflineNumber">
+-                <!-- placeholder -->
+-              </span>
+-            </div>
++  <!-- Unified Network Map Toolbar (4-Plugin Host Shell) -->
++  <div class="nax-netmap-toolbar" id="naxNetmapToolbar" role="toolbar" aria-label="Network Map Controls">
++    <div class="nax-netmap-toolbar-row nax-netmap-toolbar-primary">
++      <!-- 4-Plugin Renderer Tab Switcher -->
++      <ul id="networkRendererTabs" class="nax-renderer-tabs" role="tablist">
++        <li role="presentation" class="nax-renderer-tab-item active" data-renderer="svg">
++          <button type="button" class="nax-renderer-tab-btn active" id="naxTabRenderer_svg" data-renderer="svg" role="tab" aria-selected="true" title="Fixed-Pitch Viewport-Culled SVG Tree">
++            <i class="fa-solid fa-diagram-project"></i>
++            <span>Revised SVG</span>
++          </button>
++        </li>
++        <li role="presentation" class="nax-renderer-tab-item" data-renderer="mermaid">
++          <button type="button" class="nax-renderer-tab-btn" id="naxTabRenderer_mermaid" data-renderer="mermaid" role="tab" aria-selected="false" title="Auto-Clustered Mermaid Flowchart">
++            <i class="fa-solid fa-code-branch"></i>
++            <span>Mermaid</span>
++          </button>
++        </li>
++        <li role="presentation" class="nax-renderer-tab-item" data-renderer="html">
++          <button type="button" class="nax-renderer-tab-btn" id="naxTabRenderer_html" data-renderer="html" role="tab" aria-selected="false" title="Quadtree-Virtualized HTML Node Cards">
++            <i class="fa-solid fa-table-cells-large"></i>
++            <span>HTML Nodes</span>
++          </button>
++        </li>
++        <li role="presentation" class="nax-renderer-tab-item" data-renderer="canvas">
++          <button type="button" class="nax-renderer-tab-btn" id="naxTabRenderer_canvas" data-renderer="canvas" role="tab" aria-selected="false" title="Hardware-Accelerated 2D Canvas &amp; Minimap">
++            <i class="fa-solid fa-compass-drafting"></i>
++            <span>Canvas 2D</span>
++          </button>
++        </li>
++      </ul>
++
++      <!-- Search Input -->
++      <div class="nax-search-group">
++        <i class="fa-solid fa-magnifying-glass nax-search-icon"></i>
++        <input
++          type="search"
++          id="naxMapSearchInput"
++          class="form-control input-sm nax-map-search-input"
++          placeholder="Search name, IP, MAC, VLAN, SSID..."
++          autocomplete="off"
++          aria-label="Search network topology"
++        />
++        <span id="naxMapSearchCount" class="nax-search-count" aria-live="polite"></span>
++      </div>
++
++      <!-- Synthetic Scale Selector -->
++      <div class="nax-scale-selector-group">
++        <label for="naxSyntheticScaleSelect" class="nax-toolbar-label">
++          <i class="fa-solid fa-gauge-high"></i>
++          <span>Scale:</span>
+         </label>
++        <select id="naxSyntheticScaleSelect" class="form-control input-sm nax-scale-select" title="Topology Data Source / Synthetic Scale">
++          <option value="0">Live</option>
++          <option value="1">1 Node</option>
++          <option value="100">100 Nodes</option>
++          <option value="1000">1,000 Nodes</option>
++          <option value="30000">30,000 Nodes</option>
++        </select>
+       </div>
+-      <div class="checkbox icheck col-xs-12">
+-        <label>
+-          <input type="checkbox" name="showArchived">
+-            <div style="margin-left: 10px; display: inline-block; vertical-align: top;">
+-              <?= lang('Network_ShowArchived');?>
+-              <span id="showArchivedNumber">
+-                <!-- placeholder -->
+-              </span>
+-            </div>
++
++      <!-- Auto-Cluster & Offline/Archived Toggles -->
++      <div class="nax-toolbar-toggles">
++        <label class="nax-toggle-item" title="Group high-density switch/AP leaf ports into expandable Super-Node clusters">
++          <input type="checkbox" id="toggleAutoCluster" name="toggleAutoCluster" checked />
++          <span>Auto-Cluster</span>
+         </label>
++
++        <div id="toggleFilters" class="nax-inline-filters">
++          <div class="checkbox icheck nax-filter-check">
++            <label>
++              <input type="checkbox" id="showOffline" name="showOffline" checked />
++              <div class="nax-filter-label-text">
++                <?= lang('Network_ShowOffline');?>
++                <span id="showOfflineNumber"></span>
++              </div>
++            </label>
++          </div>
++          <div class="checkbox icheck nax-filter-check">
++            <label>
++              <input type="checkbox" id="showArchived" name="showArchived" />
++              <div class="nax-filter-label-text">
++                <?= lang('Network_ShowArchived');?>
++                <span id="showArchivedNumber"></span>
++              </div>
++            </label>
++          </div>
++        </div>
++      </div>
++
++      <!-- Layout / Zoom / Fit / Copy Mermaid Action Buttons -->
++      <div class="nax-toolbar-actions btn-group" role="group" aria-label="Viewport Controls">
++        <button type="button" id="naxBtnLayoutMode" class="btn btn-default btn-sm" data-layout-mode="tree" title="Toggle Tree / Radial Layout">
++          <i class="fa-solid fa-sitemap"></i>
++          <span class="nax-btn-text">Tree</span>
++        </button>
++        <button type="button" id="naxBtnZoomIn" class="btn btn-default btn-sm" title="Zoom In">
++          <i class="fa-solid fa-magnifying-glass-plus"></i>
++        </button>
++        <button type="button" id="naxBtnZoomOut" class="btn btn-default btn-sm" title="Zoom Out">
++          <i class="fa-solid fa-magnifying-glass-minus"></i>
++        </button>
++        <button type="button" id="naxBtnFitView" class="btn btn-default btn-sm" title="Fit Topology to Viewport">
++          <i class="fa-solid fa-expand"></i>
++          <span class="nax-btn-text">Fit</span>
++        </button>
++        <button type="button" id="naxBtnCopyMermaid" class="btn btn-default btn-sm" title="Copy Mermaid Flowchart Definition">
++          <i class="fa-regular fa-copy"></i>
++          <span class="nax-btn-text">Copy Mermaid</span>
++        </button>
+       </div>
++    </div>
++
++    <!-- Breadcrumb Bar & Telemetry Summary -->
++    <div class="nax-netmap-toolbar-row nax-netmap-toolbar-secondary">
++      <nav id="naxMapBreadcrumb" class="nax-map-breadcrumb" aria-label="Topology Subtree Breadcrumb">
++        <span class="nax-breadcrumb-label"><i class="fa-solid fa-location-dot"></i> Focus:</span>
++        <button type="button" class="nax-breadcrumb-item active" data-mac="internet">Internet</button>
++      </nav>
++      <div id="naxMapStatsBadge" class="nax-map-stats-badge" aria-live="polite"></div>
++    </div>
+   </div>
+ 
+-  <div id="networkTree" class="drag">
++  <div id="networkTree" class="drag nax-map-viewport" data-active-renderer="svg">
+     <!-- Tree topology Placeholder -->
+   </div>
+ 
+@@ -52,9 +149,9 @@
+     </div>
+   </section>
+   <section id="unassigned-devices-wrapper">
+-      <!-- Placeholder -->
+-    </section>
+-    <!-- /.content -->
++    <!-- Placeholder -->
++  </section>
++  <!-- /.content -->
+ </div>
+ <!-- /.content-wrapper -->
+ <!-- ----------------------------------------------------------------------- -->
+@@ -65,12 +162,17 @@
+ 
+ <script src="lib/treeviz/treeviz.iife.js"></script>
+ 
++<!-- Network Topology Scale Engine, Host Shell & Renderer Plugins -->
++<script src="js/network-scale-engine.js"></script>
++<script src="js/network-map-host.js"></script>
++<script src="js/network-map-svg.js"></script>
++<script src="js/network-map-mermaid.js"></script>
++<script src="js/network-map-html.js"></script>
++<script src="js/network-map-canvas.js"></script>
++
+ <!-- Network Topology JavaScript Modules -->
+ <script defer src="js/network-api.js"></script>
+ <script defer src="js/network-tree.js"></script>
+ <script defer src="js/network-tabs.js"></script>
+ <script defer src="js/network-events.js"></script>
+ <script defer src="js/network-init.js"></script>
+-
+-
+-
+diff --git a/server/plugins/ui_settings/config.json b/server/plugins/ui_settings/config.json
+index debfd913..b4cefb1e 100755
+--- a/server/plugins/ui_settings/config.json
++++ b/server/plugins/ui_settings/config.json
+@@ -741,6 +741,34 @@
+         }
+       ]
+     },
++    {
++      "function": "TOPOLOGY_RENDERER",
++      "type": {
++        "dataType": "string",
++        "elements": [
++          {
++            "elementType": "select",
++            "elementOptions": [{ "multiple": "false", "orderable": "false" }],
++            "transformers": []
++          }
++        ]
++      },
++      "default_value": "svg",
++      "options": ["svg", "mermaid", "html", "canvas"],
++      "localized": ["name", "description"],
++      "name": [
++        {
++          "language_code": "en_us",
++          "string": "Network Map Renderer"
++        }
++      ],
++      "description": [
++        {
++          "language_code": "en_us",
++          "string": "Default visualization engine used on the Network Map page (svg, mermaid, html, or canvas)."
++        }
++      ]
++    },
+     {
+       "function": "WAIT_FOR_SETTINGS",
+       "type": {
+diff --git a/front/js/network-map-host.js b/front/js/network-map-host.js
+new file mode 100644
+index 00000000..11ac30bd
+--- /dev/null
++++ b/front/js/network-map-host.js
+@@ -0,0 +1,1275 @@
++/* -----------------------------------------------------------------------------
++ *  NetAlertX
++ *  Open Source Network Guard / WIFI & LAN intrusion detector
++ *
++ *  network-map-host.js - 4-Plugin Network Map Host Shell & Controller
++ *    - Plugin registry: registerRenderer(id, plugin), switchRenderer(id)
++ *    - Reactive in-memory filtering: applyFilters() (zero page reloads)
++ *    - Search, subtree focus & breadcrumbs: setSearchQuery(q), focusSubtree(mac)
++ *    - Node selection highlighting: highlightNode(mac)
++ *    - Instant client-side synthetic scale switching: setSyntheticScale(count)
++ *    - URL query param & localStorage persistence (?renderer=...&synthetic=...)
++ *-------------------------------------------------------------------------------
++ *  support@netalertx.com                GNU GPLv3
++ *----------------------------------------------------------------------------- */
++
++(function (root, factory) {
++  const host = factory(root);
++  if (typeof module !== 'undefined' && module.exports) {
++    module.exports = host;
++  }
++  const globalScope = (typeof window !== 'undefined') ? window : root;
++  if (globalScope) {
++    globalScope.NaxMapHost = host;
++  }
++})(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
++  'use strict';
++
++  const globalScope = (typeof window !== 'undefined') ? window : (root || globalThis);
++
++  // Resolve NetworkScaleEngine & Cache helpers in both Browser and Node.js test environments
++  function getScaleEngine() {
++    if (globalScope && globalScope.NetworkScaleEngine) {
++      return globalScope.NetworkScaleEngine;
++    }
++    if (typeof require === 'function') {
++      try {
++        return require('./network-scale-engine.js');
++      } catch (e) { /* ignore */ }
++    }
++    return null;
++  }
++
++  function getCacheModule() {
++    if (typeof require === 'function') {
++      try {
++        return require('./cache.js');
++      } catch (e) { /* ignore */ }
++    }
++    return null;
++  }
++
++  const cacheMod = getCacheModule();
++  const resolvedCacheKeys = (globalScope && globalScope.CACHE_KEYS)
++    ? globalScope.CACHE_KEYS
++    : (cacheMod && cacheMod.CACHE_KEYS ? cacheMod.CACHE_KEYS : {});
++
++  if (!resolvedCacheKeys.ACTIVE_MAP_RENDERER) {
++    resolvedCacheKeys.ACTIVE_MAP_RENDERER = 'nax_active_map_renderer';
++  }
++  if (!resolvedCacheKeys.SHOW_OFFLINE) {
++    resolvedCacheKeys.SHOW_OFFLINE = 'showOffline';
++  }
++  if (!resolvedCacheKeys.SHOW_ARCHIVED) {
++    resolvedCacheKeys.SHOW_ARCHIVED = 'showArchived';
++  }
++  if (!resolvedCacheKeys.DEVICES_TOPOLOGY) {
++    resolvedCacheKeys.DEVICES_TOPOLOGY = 'devicesListNew';
++  }
++  if (cacheMod && cacheMod.CACHE_KEYS && !cacheMod.CACHE_KEYS.ACTIVE_MAP_RENDERER) {
++    cacheMod.CACHE_KEYS.ACTIVE_MAP_RENDERER = 'nax_active_map_renderer';
++  }
++
++  function readCache(key) {
++    if (typeof globalScope.getCache === 'function') {
++      return globalScope.getCache(key);
++    }
++    if (cacheMod && typeof cacheMod.getCache === 'function') {
++      return cacheMod.getCache(key);
++    }
++    return '';
++  }
++
++  function writeCache(key, value) {
++    if (typeof globalScope.setCache === 'function') {
++      return globalScope.setCache(key, value);
++    }
++    if (cacheMod && typeof cacheMod.setCache === 'function') {
++      return cacheMod.setCache(key, value);
++    }
++    return false;
++  }
++
++  // ---------------------------------------------------------------------------
++  // Constants & Security Allowlists
++  // ---------------------------------------------------------------------------
++  const VALID_RENDERER_LIST = ['svg', 'mermaid', 'html', 'canvas'];
++  const VALID_RENDERERS = new Set(VALID_RENDERER_LIST);
++  const DEFAULT_RENDERER = 'svg';
++  const VALID_SYNTHETIC_PRESETS = new Set([0, 1, 100, 1000, 30000]);
++  const MAX_SYNTHETIC_SCALE = 100000;
++
++  /**
++   * Validate and normalize a renderer ID against the strict allowlist.
++   * Falls back safely to "svg" on unknown or hostile values.
++   *
++   * @param {*} rawId
++   * @returns {string}
++   */
++  function sanitizeRendererId(rawId) {
++    if (typeof rawId !== 'string') {
++      return DEFAULT_RENDERER;
++    }
++    const cleaned = rawId.trim().toLowerCase();
++    return VALID_RENDERERS.has(cleaned) ? cleaned : DEFAULT_RENDERER;
++  }
++
++  /**
++   * Validate and normalize a synthetic scale count.
++   * Rejects negative numbers, floats, and injection strings, falling back to 0.
++   *
++   * @param {*} rawScale
++   * @param {boolean} [strictPresetOnly=false]
++   * @returns {number}
++   */
++  function sanitizeSyntheticScale(rawScale, strictPresetOnly = false) {
++    if (rawScale === null || rawScale === undefined || rawScale === '') {
++      return 0;
++    }
++    if (typeof rawScale === 'boolean' || typeof rawScale === 'object') {
++      return 0;
++    }
++    const str = String(rawScale).trim();
++    if (!/^\d+$/.test(str)) {
++      return 0;
++    }
++    const num = Number(str);
++    if (!Number.isSafeInteger(num) || num <= 0 || num > MAX_SYNTHETIC_SCALE) {
++      return 0;
++    }
++    if (strictPresetOnly && !VALID_SYNTHETIC_PRESETS.has(num)) {
++      return 0;
++    }
++    return num;
++  }
++
++  /**
++   * Parse and sanitize URL query parameters (?renderer=svg|mermaid|html|canvas&synthetic=1|100|1000|30000).
++   *
++   * @param {string} [searchStr]
++   * @returns {{renderer: string, synthetic: number, hasRendererParam: boolean, hasSyntheticParam: boolean}}
++   */
++  function parseUrlParams(searchStr) {
++    let rawSearch = searchStr;
++    if (rawSearch === undefined) {
++      rawSearch = (globalScope && globalScope.location && typeof globalScope.location.search === 'string')
++        ? globalScope.location.search
++        : '';
++    }
++
++    let hasRendererParam = false;
++    let hasSyntheticParam = false;
++    let rawRenderer = null;
++    let rawSynthetic = null;
++
++    if (typeof rawSearch === 'string' && rawSearch.length > 0) {
++      try {
++        const params = new URLSearchParams(rawSearch.startsWith('?') ? rawSearch : `?${rawSearch}`);
++        hasRendererParam = params.has('renderer');
++        hasSyntheticParam = params.has('synthetic');
++        rawRenderer = params.get('renderer');
++        rawSynthetic = params.get('synthetic');
++      } catch (e) {
++        hasRendererParam = false;
++        hasSyntheticParam = false;
++      }
++    }
++
++    return {
++      renderer: sanitizeRendererId(rawRenderer),
++      synthetic: sanitizeSyntheticScale(rawSynthetic, false),
++      hasRendererParam,
++      hasSyntheticParam
++    };
++  }
++
++  // ---------------------------------------------------------------------------
++  // Internal State & Plugin Registry
++  // ---------------------------------------------------------------------------
++  const rendererRegistry = new Map();
++  let mountedRendererId = null;
++  let domBound = false;
++
++  const state = {
++    initialized: false,
++    activeRenderer: DEFAULT_RENDERER,
++    syntheticScale: 0,
++    layoutMode: 'tree',
++    searchQuery: '',
++    searchMatches: [],
++    searchMatchSet: new Set(),
++    focusedSubtreeMac: 'internet',
++    breadcrumbPath: [{ mac: 'internet', name: 'Internet' }],
++    highlightedMac: null,
++    filters: {
++      showOffline: true,
++      showArchived: false,
++      autoCluster: true,
++      order: 'Name',
++      hiddenRelTypes: [],
++      hiddenMacs: new Set()
++    },
++    liveDevices: [],
++    rawDevices: [],
++    fullHierarchy: null,
++    activeSubtreeRoot: null,
++    clusteredTree: null,
++    layout: null,
++    counts: {
++      total: 0,
++      online: 0,
++      offline: 0,
++      archived: 0,
++      visible: 0
++    }
++  };
++
++  // ---------------------------------------------------------------------------
++  // Built-in Default Stage Renderers (Overridden when plugins call registerRenderer)
++  // ---------------------------------------------------------------------------
++  function createDefaultFallbackPlugin(rendererId) {
++    return {
++      id: rendererId,
++      isFallback: true,
++      render(currentState, container) {
++        if (!container || typeof container.innerHTML === 'undefined') {
++          return;
++        }
++        const engine = getScaleEngine();
++        const escape = engine ? engine.escapeHtml : (s) => String(s || '');
++        const layout = currentState.layout || { nodes: [], links: [] };
++
++        if (rendererId === 'svg' && typeof globalScope.initTree === 'function' && typeof globalScope.Treeviz !== 'undefined' && layout.nodes.length <= 300) {
++          globalScope.initTree(currentState.clusteredTree || currentState.fullHierarchy);
++          return;
++        }
++
++        const stageClassMap = {
++          svg: 'nax-svg-canvas',
++          mermaid: 'nax-mermaid-stage',
++          html: 'nax-html-stage',
++          canvas: 'nax-canvas-stage'
++        };
++        const stageClass = stageClassMap[rendererId] || 'nax-svg-canvas';
++        container.innerHTML = `<div class="${stageClass}" data-renderer-stage="${escape(rendererId)}" data-node-count="${layout.nodes.length}"></div>`;
++      }
++    };
++  }
++
++  function ensureDefaultRenderers() {
++    for (let i = 0; i < VALID_RENDERER_LIST.length; i++) {
++      const id = VALID_RENDERER_LIST[i];
++      if (!rendererRegistry.has(id)) {
++        rendererRegistry.set(id, createDefaultFallbackPlugin(id));
++      }
++    }
++  }
++
++  ensureDefaultRenderers();
++
++  // ---------------------------------------------------------------------------
++  // Hierarchy & Layout Pipeline Execution
++  // ---------------------------------------------------------------------------
++  function findNodeAndPathInTree(rootNode, targetMac) {
++    if (!rootNode) {
++      return { node: null, path: [] };
++    }
++    const normTarget = String(targetMac || 'internet').trim().toLowerCase();
++    if (!normTarget || normTarget === 'internet' || (rootNode.devMac || '').toLowerCase() === normTarget) {
++      return {
++        node: rootNode,
++        path: [{ mac: rootNode.devMac || 'internet', name: rootNode.devName || 'Internet' }]
++      };
++    }
++
++    const stack = [{
++      node: rootNode,
++      path: [{ mac: rootNode.devMac || 'internet', name: rootNode.devName || 'Internet' }]
++    }];
++
++    while (stack.length > 0) {
++      const curr = stack.pop();
++      const kids = Array.isArray(curr.node.children) ? curr.node.children : [];
++      for (let i = kids.length - 1; i >= 0; i--) {
++        const child = kids[i];
++        if (!child) continue;
++        const childMac = (child.devMac || child.id || '').toLowerCase();
++        const nextPath = curr.path.concat([{
++          mac: childMac,
++          name: child.devName || child.label || childMac
++        }]);
++        if (childMac === normTarget) {
++          return { node: child, path: nextPath };
++        }
++        if (Array.isArray(child.children) && child.children.length > 0) {
++          stack.push({ node: child, path: nextPath });
++        }
++      }
++    }
++
++    return {
++      node: rootNode,
++      path: [{ mac: rootNode.devMac || 'internet', name: rootNode.devName || 'Internet' }]
++    };
++  }
++
++  function computeCounts(devices) {
++    const list = Array.isArray(devices) ? devices : [];
++    let offline = 0;
++    let archived = 0;
++    let online = 0;
++
++    for (let i = 0; i < list.length; i++) {
++      const d = list[i];
++      if (!d) continue;
++      const isArch = +d.devIsArchived === 1;
++      const isPres = +d.devPresentLastScan === 1;
++      if (isArch) {
++        archived++;
++      } else if (!isPres) {
++        offline++;
++      } else {
++        online++;
++      }
++    }
++
++    return {
++      total: list.length,
++      online,
++      offline,
++      archived
++    };
++  }
++
++  function evaluateSearchMatches(query) {
++    const q = typeof query === 'string' ? query.trim().toLowerCase() : '';
++    state.searchQuery = typeof query === 'string' ? query.trim() : '';
++    const matches = [];
++    const matchSet = new Set();
++
++    if (q !== '') {
++      const sourceNodes = (state.layout && Array.isArray(state.layout.nodes) && state.layout.nodes.length > 0)
++        ? state.layout.nodes.map((n) => n.data || n)
++        : state.rawDevices;
++
++      for (let i = 0; i < sourceNodes.length; i++) {
++        const d = sourceNodes[i];
++        if (!d) continue;
++        const mac = String(d.devMac || d.id || '').toLowerCase();
++        const name = String(d.devName || d.label || '').toLowerCase();
++        const ip = String(d.devLastIP || '').toLowerCase();
++        const vendor = String(d.devVendor || '').toLowerCase();
++        const ssid = String(d.devSSID || '').toLowerCase();
++        const vlan = String(d.devVlan || '').toLowerCase();
++        const port = String(d.portLabel || d.devParentPort || '').toLowerCase();
++
++        if (
++          name.includes(q) ||
++          mac.includes(q) ||
++          ip.includes(q) ||
++          vendor.includes(q) ||
++          ssid.includes(q) ||
++          vlan.includes(q) ||
++          port === q
++        ) {
++          if (mac && !matchSet.has(mac)) {
++            matchSet.add(mac);
++            matches.push(mac);
++          }
++        }
++      }
++    }
++
++    state.searchMatches = matches;
++    state.searchMatchSet = matchSet;
++    return matches;
++  }
++
++  function rebuildPipeline() {
++    const engine = getScaleEngine();
++    if (!engine) {
++      return state;
++    }
++
++    const counts = computeCounts(state.rawDevices);
++    const fullHierarchy = engine.buildHierarchy(state.rawDevices, {
++      showOffline: state.filters.showOffline,
++      showArchived: state.filters.showArchived,
++      order: state.filters.order,
++      hiddenRelTypes: state.filters.hiddenRelTypes,
++      hiddenMacs: state.filters.hiddenMacs
++    });
++
++    const resolvedSubtree = findNodeAndPathInTree(fullHierarchy, state.focusedSubtreeMac);
++    const activeSubtreeRoot = resolvedSubtree.node || fullHierarchy;
++    state.focusedSubtreeMac = (activeSubtreeRoot && activeSubtreeRoot.devMac)
++      ? activeSubtreeRoot.devMac.toLowerCase()
++      : 'internet';
++    state.breadcrumbPath = resolvedSubtree.path;
++
++    const clusteredTree = state.filters.autoCluster
++      ? engine.buildClusteredTree(activeSubtreeRoot, {
++          clusterThreshold: 24,
++          bucketSize: 25,
++          pageSize: 25
++        })
++      : activeSubtreeRoot;
++
++    const layout = state.layoutMode === 'radial'
++      ? engine.computeRadialLayout(clusteredTree)
++      : engine.computeTreeLayout(clusteredTree);
++
++    state.fullHierarchy = fullHierarchy;
++    state.activeSubtreeRoot = activeSubtreeRoot;
++    state.clusteredTree = clusteredTree;
++    state.layout = layout;
++    state.counts = {
++      ...counts,
++      visible: fullHierarchy.totalNodes || layout.nodes.length
++    };
++
++    // Keep legacy globals synchronized for network-tree.js / network-tabs.js compatibility
++    const filteredDevices = state.rawDevices.filter((d) => {
++      if (!d || !d.devMac) return false;
++      const mac = String(d.devMac).toLowerCase();
++      if (mac === 'internet') return true;
++      if (!state.filters.showArchived && +d.devIsArchived === 1) return false;
++      if (!state.filters.showOffline && +d.devPresentLastScan === 0 && +d.devIsArchived === 0) return false;
++      return true;
++    });
++    globalScope.deviceListGlobal = filteredDevices;
++    globalScope.leafNodesCount = fullHierarchy.leafNodesCount || 0;
++    globalScope.parentNodesCount = fullHierarchy.parentNodesCount || 0;
++    globalScope.visibleNodesCount = fullHierarchy.visibleNodesCount || 0;
++
++    if (state.searchQuery !== '') {
++      evaluateSearchMatches(state.searchQuery);
++    } else {
++      state.searchMatches = [];
++      state.searchMatchSet = new Set();
++    }
++
++    updateToolbarDom();
++    return state;
++  }
++
++  // ---------------------------------------------------------------------------
++  // DOM Synchronization Helpers
++  // ---------------------------------------------------------------------------
++  function getContainerElement() {
++    if (globalScope && globalScope.document && typeof globalScope.document.getElementById === 'function') {
++      return globalScope.document.getElementById('networkTree');
++    }
++    return null;
++  }
++
++  function updateToolbarDom() {
++    const doc = globalScope && globalScope.document;
++    if (!doc || typeof doc.getElementById !== 'function') {
++      return;
++    }
++
++    const engine = getScaleEngine();
++    const escapeHtml = engine ? engine.escapeHtml : (s) => String(s ?? '');
++
++    // 1. Update renderer tabs active state
++    const tabsRoot = doc.getElementById('networkRendererTabs');
++    if (tabsRoot && typeof tabsRoot.querySelectorAll === 'function') {
++      const items = tabsRoot.querySelectorAll('[data-renderer]');
++      for (let i = 0; i < items.length; i++) {
++        const el = items[i];
++        const rId = el.getAttribute('data-renderer');
++        const isActive = rId === state.activeRenderer;
++        if (el.classList) {
++          el.classList.toggle('active', isActive);
++        }
++        if (el.getAttribute('role') === 'tab') {
++          el.setAttribute('aria-selected', isActive ? 'true' : 'false');
++        }
++      }
++    }
++
++    // 2. Update viewport active-renderer attribute
++    const treeEl = doc.getElementById('networkTree');
++    if (treeEl && typeof treeEl.setAttribute === 'function') {
++      treeEl.setAttribute('data-active-renderer', state.activeRenderer);
++    }
++
++    // 3. Update offline / archived counts
++    const offlineNumEl = doc.getElementById('showOfflineNumber');
++    if (offlineNumEl) {
++      offlineNumEl.textContent = state.counts.offline > 0 ? `(${state.counts.offline})` : '';
++    }
++    const archivedNumEl = doc.getElementById('showArchivedNumber');
++    if (archivedNumEl) {
++      archivedNumEl.textContent = state.counts.archived > 0 ? `(${state.counts.archived})` : '';
++    }
++
++    // 4. Update checkboxes & scale selector
++    const offlineInput = doc.getElementById('showOffline') ||
++      (doc.querySelector ? doc.querySelector('input[name="showOffline"]') : null);
++    if (offlineInput) {
++      offlineInput.checked = Boolean(state.filters.showOffline);
++    }
++
++    const archivedInput = doc.getElementById('showArchived') ||
++      (doc.querySelector ? doc.querySelector('input[name="showArchived"]') : null);
++    if (archivedInput) {
++      archivedInput.checked = Boolean(state.filters.showArchived);
++      archivedInput.disabled = !state.filters.showOffline;
++    }
++
++    const clusterInput = doc.getElementById('toggleAutoCluster');
++    if (clusterInput) {
++      clusterInput.checked = Boolean(state.filters.autoCluster);
++    }
++
++    const scaleSelect = doc.getElementById('naxSyntheticScaleSelect');
++    if (scaleSelect) {
++      scaleSelect.value = String(state.syntheticScale);
++    }
++
++    // 5. Update layout mode button
++    const layoutBtn = doc.getElementById('naxBtnLayoutMode');
++    if (layoutBtn) {
++      layoutBtn.setAttribute('data-layout-mode', state.layoutMode);
++      const labelSpan = layoutBtn.querySelector ? layoutBtn.querySelector('.nax-btn-text') : null;
++      if (labelSpan) {
++        labelSpan.textContent = state.layoutMode === 'radial' ? 'Radial' : 'Tree';
++      }
++    }
++
++    // 6. Update search match badge
++    const searchCountEl = doc.getElementById('naxMapSearchCount');
++    if (searchCountEl) {
++      searchCountEl.textContent = state.searchQuery !== ''
++        ? `${state.searchMatches.length} match${state.searchMatches.length === 1 ? '' : 'es'}`
++        : '';
++    }
++
++    // 7. Update breadcrumb bar
++    const breadcrumbEl = doc.getElementById('naxMapBreadcrumb');
++    if (breadcrumbEl) {
++      let crumbHtml = '<span class="nax-breadcrumb-label"><i class="fa-solid fa-location-dot"></i> Focus:</span>';
++      const path = state.breadcrumbPath || [{ mac: 'internet', name: 'Internet' }];
++      for (let i = 0; i < path.length; i++) {
++        const item = path[i];
++        const isLast = i === path.length - 1;
++        if (i > 0) {
++          crumbHtml += '<span class="nax-breadcrumb-sep" aria-hidden="true">/</span>';
++        }
++        crumbHtml += `<button type="button" class="nax-breadcrumb-item${isLast ? ' active' : ''}" data-mac="${escapeHtml(item.mac)}">${escapeHtml(item.name)}</button>`;
++      }
++      breadcrumbEl.innerHTML = crumbHtml;
++    }
++
++    // 8. Update stats badge
++    const statsEl = doc.getElementById('naxMapStatsBadge');
++    if (statsEl) {
++      const renderedCount = state.layout && Array.isArray(state.layout.nodes) ? state.layout.nodes.length : 0;
++      const modeTag = state.syntheticScale > 0 ? `Synthetic (${state.syntheticScale.toLocaleString()})` : 'Live';
++      statsEl.textContent = `${modeTag} | Total: ${state.counts.total.toLocaleString()} | Visible: ${state.counts.visible.toLocaleString()} | Rendered: ${renderedCount.toLocaleString()}`;
++    }
++  }
++
++  function invokeActiveRenderer(methodName, args = [], fallbackRender = true) {
++    const plugin = rendererRegistry.get(state.activeRenderer);
++    if (!plugin) {
++      return;
++    }
++    const container = getContainerElement();
++
++    if (typeof plugin[methodName] === 'function') {
++      plugin[methodName](...args, state, container, NaxMapHost);
++      return;
++    }
++    if (fallbackRender && typeof plugin.render === 'function') {
++      plugin.render(state, container, NaxMapHost);
++    }
++  }
++
++  function mountAndRenderActivePlugin() {
++    const nextId = state.activeRenderer;
++    const container = getContainerElement();
++
++    if (mountedRendererId && mountedRendererId !== nextId) {
++      const prevPlugin = rendererRegistry.get(mountedRendererId);
++      if (prevPlugin) {
++        if (typeof prevPlugin.destroy === 'function') {
++          prevPlugin.destroy(container, state, NaxMapHost);
++        } else if (typeof prevPlugin.unmount === 'function') {
++          prevPlugin.unmount(container, state, NaxMapHost);
++        }
++      }
++    }
++
++    mountedRendererId = nextId;
++    const activePlugin = rendererRegistry.get(nextId);
++    if (!activePlugin) {
++      return;
++    }
++
++    if (typeof activePlugin.init === 'function' && !activePlugin._initialized) {
++      activePlugin.init(container, state, NaxMapHost);
++      activePlugin._initialized = true;
++    } else if (typeof activePlugin.mount === 'function') {
++      activePlugin.mount(container, state, NaxMapHost);
++    }
++
++    if (typeof activePlugin.render === 'function') {
++      activePlugin.render(state, container, NaxMapHost);
++    }
++  }
++
++  // ---------------------------------------------------------------------------
++  // Public NaxMapHost API
++  // ---------------------------------------------------------------------------
++
++  /**
++   * Register one of the 4 visualization plugins ("svg", "mermaid", "html", "canvas").
++   *
++   * @param {string} id
++   * @param {Object} plugin
++   * @returns {boolean}
++   */
++  function registerRenderer(id, plugin) {
++    if (typeof id !== 'string' || !plugin || typeof plugin !== 'object') {
++      return false;
++    }
++    const normId = id.trim().toLowerCase();
++    if (!VALID_RENDERERS.has(normId)) {
++      return false;
++    }
++
++    rendererRegistry.set(normId, plugin);
++
++    // If this plugin is the currently selected renderer and host already has data, render it immediately
++    if (state.initialized && state.activeRenderer === normId && state.layout) {
++      mountAndRenderActivePlugin();
++    }
++    return true;
++  }
++
++  /**
++   * Switch the active visualization engine tab without reloading the page.
++   * Persists the selection in CACHE_KEYS.ACTIVE_MAP_RENDERER.
++   *
++   * @param {string} id
++   * @returns {string} The validated active renderer ID
++   */
++  function switchRenderer(id) {
++    const safeId = sanitizeRendererId(id);
++    state.activeRenderer = safeId;
++    writeCache(resolvedCacheKeys.ACTIVE_MAP_RENDERER, safeId);
++    updateToolbarDom();
++
++    if (!state.layout && state.rawDevices.length > 0) {
++      rebuildPipeline();
++    }
++    mountAndRenderActivePlugin();
++    return safeId;
++  }
++
++  /**
++   * Re-filter the topology in-memory when #showOffline, #showArchived, or #toggleAutoCluster changes.
++   * Eliminates page reloads (location.reload()).
++   *
++   * @param {Object} [filterOverrides={}]
++   * @returns {Object} Updated state
++   */
++  function applyFilters(filterOverrides = {}) {
++    const doc = globalScope && globalScope.document;
++
++    if (typeof filterOverrides.showOffline === 'boolean') {
++      state.filters.showOffline = filterOverrides.showOffline;
++    } else if (doc && typeof doc.getElementById === 'function') {
++      const el = doc.getElementById('showOffline') ||
++        (doc.querySelector ? doc.querySelector('input[name="showOffline"]') : null);
++      if (el && typeof el.checked === 'boolean') {
++        state.filters.showOffline = el.checked;
++      }
++    }
++
++    if (typeof filterOverrides.showArchived === 'boolean') {
++      state.filters.showArchived = filterOverrides.showArchived;
++    } else if (doc && typeof doc.getElementById === 'function') {
++      const el = doc.getElementById('showArchived') ||
++        (doc.querySelector ? doc.querySelector('input[name="showArchived"]') : null);
++      if (el && typeof el.checked === 'boolean') {
++        state.filters.showArchived = el.checked;
++      }
++    }
++
++    if (typeof filterOverrides.autoCluster === 'boolean') {
++      state.filters.autoCluster = filterOverrides.autoCluster;
++    } else if (doc && typeof doc.getElementById === 'function') {
++      const el = doc.getElementById('toggleAutoCluster');
++      if (el && typeof el.checked === 'boolean') {
++        state.filters.autoCluster = el.checked;
++      }
++    }
++
++    if (typeof filterOverrides.order === 'string' && filterOverrides.order) {
++      state.filters.order = filterOverrides.order;
++    }
++
++    // Archived devices cannot be shown when offline devices are hidden
++    if (!state.filters.showOffline) {
++      state.filters.showArchived = false;
++    }
++
++    writeCache(resolvedCacheKeys.SHOW_OFFLINE, state.filters.showOffline);
++    writeCache(resolvedCacheKeys.SHOW_ARCHIVED, state.filters.showArchived);
++
++    globalScope.showOffline = state.filters.showOffline;
++    globalScope.showArchived = state.filters.showArchived;
++
++    rebuildPipeline();
++    invokeActiveRenderer('onFilterChange', [state], true);
++    return state;
++  }
++
++  /**
++   * Filter/highlight topology nodes matching search query q without reloading.
++   *
++   * @param {string} q
++   * @returns {Array<string>} Array of matching MAC addresses
++   */
++  function setSearchQuery(q) {
++    const matches = evaluateSearchMatches(q);
++    updateToolbarDom();
++
++    const plugin = rendererRegistry.get(state.activeRenderer);
++    const container = getContainerElement();
++    if (plugin) {
++      if (typeof plugin.onSearch === 'function') {
++        plugin.onSearch(state.searchQuery, matches, state, container, NaxMapHost);
++      } else if (typeof plugin.setSearchQuery === 'function') {
++        plugin.setSearchQuery(state.searchQuery, matches, state, container, NaxMapHost);
++      } else if (typeof plugin.render === 'function') {
++        plugin.render(state, container, NaxMapHost);
++      }
++    }
++
++    if (matches.length > 0) {
++      highlightNode(matches[0]);
++    }
++    return matches;
++  }
++
++  /**
++   * Focus the visualization on a specific subtree rooted at `mac` and update the breadcrumb bar.
++   *
++   * @param {string} mac
++   * @returns {Array<{mac: string, name: string}>} Breadcrumb path
++   */
++  function focusSubtree(mac) {
++    const normMac = (typeof mac === 'string' && mac.trim() !== '')
++      ? mac.trim().toLowerCase()
++      : 'internet';
++    state.focusedSubtreeMac = normMac;
++
++    rebuildPipeline();
++
++    const plugin = rendererRegistry.get(state.activeRenderer);
++    const container = getContainerElement();
++    if (plugin) {
++      if (typeof plugin.onFocusSubtree === 'function') {
++        plugin.onFocusSubtree(state.focusedSubtreeMac, state.activeSubtreeRoot, state, container, NaxMapHost);
++      } else if (typeof plugin.focusSubtree === 'function') {
++        plugin.focusSubtree(state.focusedSubtreeMac, state.activeSubtreeRoot, state, container, NaxMapHost);
++      } else if (typeof plugin.render === 'function') {
++        plugin.render(state, container, NaxMapHost);
++      }
++    }
++
++    return state.breadcrumbPath;
++  }
++
++  /**
++   * Highlight a specific node across the active renderer and DOM.
++   *
++   * @param {string|null} mac
++   * @returns {string|null}
++   */
++  function highlightNode(mac) {
++    const normMac = (typeof mac === 'string' && mac.trim() !== '')
++      ? mac.trim().toLowerCase()
++      : null;
++    state.highlightedMac = normMac;
++
++    const doc = globalScope && globalScope.document;
++    if (doc && typeof doc.querySelectorAll === 'function') {
++      const prevHighlighted = doc.querySelectorAll('#networkTree .highlightedNode, #networkTree .is-highlighted');
++      for (let i = 0; i < prevHighlighted.length; i++) {
++        if (prevHighlighted[i].classList) {
++          prevHighlighted[i].classList.remove('highlightedNode', 'is-highlighted');
++        }
++      }
++      if (normMac) {
++        const candidates = doc.querySelectorAll('#networkTree [data-mac]');
++        for (let i = 0; i < candidates.length; i++) {
++          const elMac = (candidates[i].getAttribute('data-mac') || '').toLowerCase();
++          if (elMac === normMac && candidates[i].classList) {
++            candidates[i].classList.add('highlightedNode', 'is-highlighted');
++          }
++        }
++      }
++    }
++
++    const layoutNode = (normMac && state.layout && state.layout.nodeMap)
++      ? state.layout.nodeMap.get(normMac) || null
++      : null;
++
++    const plugin = rendererRegistry.get(state.activeRenderer);
++    if (plugin) {
++      if (typeof plugin.onHighlightNode === 'function') {
++        plugin.onHighlightNode(normMac, layoutNode, state, NaxMapHost);
++      } else if (typeof plugin.highlightNode === 'function') {
++        plugin.highlightNode(normMac, layoutNode, state, NaxMapHost);
++      }
++    }
++
++    return normMac;
++  }
++
++  /**
++   * Switch between Live topology (0) and deterministic client-side synthetic scale (1..30,000).
++   *
++   * @param {number|string} count
++   * @returns {Object} Updated state
++   */
++  function setSyntheticScale(count) {
++    const safeCount = sanitizeSyntheticScale(count, false);
++    state.syntheticScale = safeCount;
++    state.focusedSubtreeMac = 'internet';
++
++    const engine = getScaleEngine();
++    if (engine && typeof engine.resetClusterState === 'function') {
++      engine.resetClusterState();
++    }
++
++    if (safeCount > 0 && engine && typeof engine.generateSyntheticTopologyJS === 'function') {
++      state.rawDevices = engine.generateSyntheticTopologyJS(safeCount, 42, false);
++    } else {
++      state.rawDevices = state.liveDevices.slice();
++    }
++
++    rebuildPipeline();
++    mountAndRenderActivePlugin();
++
++    // Update bottom tabs for network infrastructure nodes when in synthetic mode
++    if (safeCount > 0 && typeof globalScope.renderNetworkTabs === 'function') {
++      const infraNodes = state.rawDevices.filter((d) => +d.devIsNetworkNodeDynamic === 1 && +d.devIsArchived === 0);
++      globalScope.renderNetworkTabs(infraNodes);
++    }
++
++    return state;
++  }
++
++  /**
++   * Provide live or custom device list to NaxMapHost and execute the layout/render pipeline.
++   *
++   * @param {Array<Object>} devices
++   * @param {boolean} [isLive=true]
++   * @returns {Object}
++   */
++  function setDevices(devices, isLive = true) {
++    const list = Array.isArray(devices) ? devices : [];
++    if (isLive) {
++      state.liveDevices = list.slice();
++    }
++    if (state.syntheticScale === 0 || !isLive) {
++      state.rawDevices = list.slice();
++    }
++    rebuildPipeline();
++    mountAndRenderActivePlugin();
++    return state;
++  }
++
++  /**
++   * Set or toggle the layout mode ("tree" or "radial").
++   *
++   * @param {string} [mode]
++   * @returns {string}
++   */
++  function setLayoutMode(mode) {
++    const nextMode = (mode === 'radial' || mode === 'tree')
++      ? mode
++      : (state.layoutMode === 'tree' ? 'radial' : 'tree');
++    state.layoutMode = nextMode;
++    rebuildPipeline();
++    invokeActiveRenderer('setLayoutMode', [nextMode], true);
++    return nextMode;
++  }
++
++  function zoomIn() {
++    invokeActiveRenderer('zoomIn', [], false);
++  }
++
++  function zoomOut() {
++    invokeActiveRenderer('zoomOut', [], false);
++  }
++
++  function fitView() {
++    invokeActiveRenderer('fitView', [], false);
++  }
++
++  /**
++   * Generate a safe Mermaid flowchart LR definition from the current clustered tree.
++   *
++   * @returns {string}
++   */
++  function generateMermaidDefinition() {
++    const plugin = rendererRegistry.get('mermaid');
++    if (plugin && typeof plugin.getMermaidSource === 'function') {
++      const src = plugin.getMermaidSource(state);
++      if (src) return src;
++    }
++
++    const rootNode = state.clusteredTree || state.fullHierarchy;
++    if (!rootNode) {
++      return 'flowchart LR\n  internet["Internet"]';
++    }
++
++    const lines = ['flowchart LR'];
++    const idMap = new Map();
++    let counter = 0;
++
++    function safeMermaidId(mac) {
++      if (!idMap.has(mac)) {
++        counter++;
++        idMap.set(mac, `N${counter}`);
++      }
++      return idMap.get(mac);
++    }
++
++    function safeMermaidLabel(str) {
++      return String(str || '').replace(/["[\]{}()<>|#&;`]/g, ' ').replace(/\s+/g, ' ').trim();
++    }
++
++    const queue = [rootNode];
++    while (queue.length > 0 && lines.length < 400) {
++      const curr = queue.shift();
++      const pId = safeMermaidId(curr.devMac || curr.id || 'internet');
++      const pLabel = safeMermaidLabel(curr.devName || curr.label || 'Node');
++      lines.push(`  ${pId}["${pLabel}"]`);
++
++      const kids = (!curr.hiddenChildren && Array.isArray(curr.children)) ? curr.children : [];
++      for (let i = 0; i < kids.length; i++) {
++        const child = kids[i];
++        const cId = safeMermaidId(child.devMac || child.id || `c_${i}`);
++        const cLabel = safeMermaidLabel(child.devName || child.label || 'Device');
++        const arrow = child.linkStyle === 'solid' ? '-->' : '-.->';
++        lines.push(`  ${pId} ${arrow} ${cId}["${cLabel}"]`);
++        if (Array.isArray(child.children) && child.children.length > 0) {
++          queue.push(child);
++        }
++      }
++    }
++
++    return lines.join('\n');
++  }
++
++  function copyMermaid() {
++    const mmd = generateMermaidDefinition();
++    if (globalScope.navigator && globalScope.navigator.clipboard && typeof globalScope.navigator.clipboard.writeText === 'function') {
++      globalScope.navigator.clipboard.writeText(mmd).catch(() => {});
++    }
++    if (typeof globalScope.showMessage === 'function') {
++      globalScope.showMessage('Mermaid definition copied to clipboard', 1500);
++    }
++    return mmd;
++  }
++
++  /**
++   * Expand/collapse a Super-Node cluster and re-render the active plugin.
++   *
++   * @param {string} clusterId
++   * @param {boolean} [forceExpanded]
++   */
++  function toggleCluster(clusterId, forceExpanded) {
++    const engine = getScaleEngine();
++    if (!engine) return null;
++    const res = engine.expandCluster(clusterId, forceExpanded);
++    if (state.clusteredTree) {
++      state.layout = state.layoutMode === 'radial'
++        ? engine.computeRadialLayout(state.clusteredTree)
++        : engine.computeTreeLayout(state.clusteredTree);
++    }
++    updateToolbarDom();
++    invokeActiveRenderer('render', [state, getContainerElement(), NaxMapHost], true);
++    return res;
++  }
++
++  /**
++   * Change the active page of an expanded Super-Node cluster and re-render.
++   *
++   * @param {string} clusterId
++   * @param {number} page
++   */
++  function changeClusterPage(clusterId, page) {
++    const engine = getScaleEngine();
++    if (!engine) return null;
++    const res = engine.setClusterPage(clusterId, page);
++    if (state.clusteredTree) {
++      state.layout = state.layoutMode === 'radial'
++        ? engine.computeRadialLayout(state.clusteredTree)
++        : engine.computeTreeLayout(state.clusteredTree);
++    }
++    updateToolbarDom();
++    invokeActiveRenderer('render', [state, getContainerElement(), NaxMapHost], true);
++    return res;
++  }
++
++  /**
++   * Bind DOM listeners on `.nax-netmap-toolbar` controls.
++   */
++  function bindToolbarEvents() {
++    const doc = globalScope && globalScope.document;
++    if (!doc || typeof doc.getElementById !== 'function' || domBound) {
++      return;
++    }
++
++    const tabsEl = doc.getElementById('networkRendererTabs');
++    if (tabsEl && typeof tabsEl.addEventListener === 'function') {
++      tabsEl.addEventListener('click', function (e) {
++        const target = e.target && typeof e.target.closest === 'function'
++          ? e.target.closest('[data-renderer]')
++          : e.target;
++        if (target && target.getAttribute) {
++          const rendererId = target.getAttribute('data-renderer');
++          if (rendererId) {
++            e.preventDefault();
++            switchRenderer(rendererId);
++          }
++        }
++      });
++      domBound = true;
++    }
++
++    const searchInput = doc.getElementById('naxMapSearchInput');
++    if (searchInput && typeof searchInput.addEventListener === 'function') {
++      searchInput.addEventListener('input', function (e) {
++        setSearchQuery(e.target ? e.target.value : '');
++      });
++    }
++
++    const clusterInput = doc.getElementById('toggleAutoCluster');
++    if (clusterInput && typeof clusterInput.addEventListener === 'function') {
++      clusterInput.addEventListener('change', function (e) {
++        applyFilters({ autoCluster: Boolean(e.target && e.target.checked) });
++      });
++    }
++
++    const scaleSelect = doc.getElementById('naxSyntheticScaleSelect');
++    if (scaleSelect && typeof scaleSelect.addEventListener === 'function') {
++      scaleSelect.addEventListener('change', function (e) {
++        setSyntheticScale(e.target ? e.target.value : 0);
++      });
++    }
++
++    const breadcrumbEl = doc.getElementById('naxMapBreadcrumb');
++    if (breadcrumbEl && typeof breadcrumbEl.addEventListener === 'function') {
++      breadcrumbEl.addEventListener('click', function (e) {
++        const btn = e.target && typeof e.target.closest === 'function'
++          ? e.target.closest('[data-mac]')
++          : e.target;
++        if (btn && btn.getAttribute) {
++          const mac = btn.getAttribute('data-mac');
++          if (mac) {
++            e.preventDefault();
++            focusSubtree(mac);
++          }
++        }
++      });
++    }
++
++    const layoutBtn = doc.getElementById('naxBtnLayoutMode');
++    if (layoutBtn && typeof layoutBtn.addEventListener === 'function') {
++      layoutBtn.addEventListener('click', function () {
++        setLayoutMode();
++      });
++    }
++
++    const zoomInBtn = doc.getElementById('naxBtnZoomIn');
++    if (zoomInBtn && typeof zoomInBtn.addEventListener === 'function') {
++      zoomInBtn.addEventListener('click', zoomIn);
++    }
++
++    const zoomOutBtn = doc.getElementById('naxBtnZoomOut');
++    if (zoomOutBtn && typeof zoomOutBtn.addEventListener === 'function') {
++      zoomOutBtn.addEventListener('click', zoomOut);
++    }
++
++    const fitBtn = doc.getElementById('naxBtnFitView');
++    if (fitBtn && typeof fitBtn.addEventListener === 'function') {
++      fitBtn.addEventListener('click', fitView);
++    }
++
++    const copyMmdBtn = doc.getElementById('naxBtnCopyMermaid');
++    if (copyMmdBtn && typeof copyMmdBtn.addEventListener === 'function') {
++      copyMmdBtn.addEventListener('click', copyMermaid);
++    }
++  }
++
++  /**
++   * Initialize NaxMapHost from URL parameters, cached settings, and optional overrides.
++   *
++   * @param {Object} [options={}]
++   * @returns {Object} Initialized host state
++   */
++  function init(options = {}) {
++    const searchStr = options.search !== undefined
++      ? options.search
++      : ((globalScope && globalScope.location && typeof globalScope.location.search === 'string')
++        ? globalScope.location.search
++        : '');
++
++    const parsedUrl = parseUrlParams(searchStr);
++
++    // Resolve active renderer priority:
++    // 1. Valid URL ?renderer=... parameter
++    // 2. Cached CACHE_KEYS.ACTIVE_MAP_RENDERER
++    // 3. UI_TOPOLOGY_RENDERER setting
++    // 4. Default "svg"
++    let resolvedRenderer = DEFAULT_RENDERER;
++    const cachedRenderer = readCache(resolvedCacheKeys.ACTIVE_MAP_RENDERER);
++    const settingRenderer = typeof globalScope.getSetting === 'function'
++      ? globalScope.getSetting('UI_TOPOLOGY_RENDERER')
++      : '';
++
++    if (parsedUrl.hasRendererParam) {
++      resolvedRenderer = parsedUrl.renderer;
++    } else if (cachedRenderer && VALID_RENDERERS.has(String(cachedRenderer).trim().toLowerCase())) {
++      resolvedRenderer = sanitizeRendererId(cachedRenderer);
++    } else if (settingRenderer && VALID_RENDERERS.has(String(settingRenderer).trim().toLowerCase())) {
++      resolvedRenderer = sanitizeRendererId(settingRenderer);
++    }
++
++    state.activeRenderer = resolvedRenderer;
++    writeCache(resolvedCacheKeys.ACTIVE_MAP_RENDERER, resolvedRenderer);
++
++    // Resolve filter state from cache
++    const cachedOffline = readCache(resolvedCacheKeys.SHOW_OFFLINE);
++    state.filters.showOffline = (cachedOffline === '' || cachedOffline === null)
++      ? true
++      : (cachedOffline === 'true');
++
++    const cachedArchived = readCache(resolvedCacheKeys.SHOW_ARCHIVED);
++    state.filters.showArchived = state.filters.showOffline && (cachedArchived === 'true');
++
++    if (typeof globalScope.getSetting === 'function') {
++      const rawOrder = globalScope.getSetting('UI_TOPOLOGY_ORDER');
++      if (rawOrder && String(rawOrder).includes('Port')) {
++        state.filters.order = 'Port';
++      }
++    }
++
++    state.initialized = true;
++    bindToolbarEvents();
++
++    // Resolve synthetic scale from URL or options
++    const targetSynthetic = options.synthetic !== undefined
++      ? sanitizeSyntheticScale(options.synthetic, false)
++      : (parsedUrl.hasSyntheticParam ? parsedUrl.synthetic : 0);
++
++    if (Array.isArray(options.devices) && options.devices.length > 0) {
++      state.liveDevices = options.devices.slice();
++      state.rawDevices = options.devices.slice();
++    }
++
++    if (targetSynthetic > 0) {
++      setSyntheticScale(targetSynthetic);
++    } else {
++      updateToolbarDom();
++      if (state.rawDevices.length > 0) {
++        rebuildPipeline();
++        mountAndRenderActivePlugin();
++      }
++    }
++
++    return state;
++  }
++
++  /**
++   * Reset NaxMapHost state and registry for unit testing.
++   */
++  function reset() {
++    rendererRegistry.clear();
++    ensureDefaultRenderers();
++    mountedRendererId = null;
++    domBound = false;
++    state.initialized = false;
++    state.activeRenderer = DEFAULT_RENDERER;
++    state.syntheticScale = 0;
++    state.layoutMode = 'tree';
++    state.searchQuery = '';
++    state.searchMatches = [];
++    state.searchMatchSet = new Set();
++    state.focusedSubtreeMac = 'internet';
++    state.breadcrumbPath = [{ mac: 'internet', name: 'Internet' }];
++    state.highlightedMac = null;
++    state.filters = {
++      showOffline: true,
++      showArchived: false,
++      autoCluster: true,
++      order: 'Name',
++      hiddenRelTypes: [],
++      hiddenMacs: new Set()
++    };
++    state.liveDevices = [];
++    state.rawDevices = [];
++    state.fullHierarchy = null;
++    state.activeSubtreeRoot = null;
++    state.clusteredTree = null;
++    state.layout = null;
++    state.counts = { total: 0, online: 0, offline: 0, archived: 0, visible: 0 };
++
++    const engine = getScaleEngine();
++    if (engine && typeof engine.resetClusterState === 'function') {
++      engine.resetClusterState();
++    }
++  }
++
++  const NaxMapHost = {
++    VALID_RENDERERS: VALID_RENDERER_LIST,
++    DEFAULT_RENDERER,
++    CACHE_KEY_ACTIVE_RENDERER: resolvedCacheKeys.ACTIVE_MAP_RENDERER,
++    sanitizeRendererId,
++    sanitizeSyntheticScale,
++    parseUrlParams,
++    init,
++    reset,
++    registerRenderer,
++    switchRenderer,
++    applyFilters,
++    setSearchQuery,
++    focusSubtree,
++    highlightNode,
++    setSyntheticScale,
++    setDevices,
++    setLayoutMode,
++    zoomIn,
++    zoomOut,
++    fitView,
++    copyMermaid,
++    generateMermaidDefinition,
++    toggleCluster,
++    setClusterPage: changeClusterPage,
++    getState() {
++      return state;
++    },
++    getActiveRenderer() {
++      return state.activeRenderer;
++    },
++    getRenderer(id) {
++      return rendererRegistry.get(sanitizeRendererId(id)) || null;
++    },
++    getRegisteredRenderers() {
++      return Array.from(rendererRegistry.keys());
++    }
++  };
++
++  return NaxMapHost;
++});
+diff --git a/test/unit/network_map_host.test.js b/test/unit/network_map_host.test.js
+new file mode 100644
+index 00000000..52588806
+--- /dev/null
++++ b/test/unit/network_map_host.test.js
+@@ -0,0 +1,635 @@
++'use strict';
++
++const { describe, it, beforeEach } = require('node:test');
++const assert = require('node:assert/strict');
++const fs = require('node:fs');
++const path = require('node:path');
++
++const Engine = require('../../front/js/network-scale-engine.js');
++const CacheModule = require('../../front/js/cache.js');
++const NaxMapHost = require('../../front/js/network-map-host.js');
++const NetworkTabs = require('../../front/js/network-tabs.js');
++const NetworkEvents = require('../../front/js/network-events.js');
++const NetworkInit = require('../../front/js/network-init.js');
++
++describe('NETALERTXN-4: Tabbed Host Shell (NaxMapHost), Reactive Filters & Lazy Bottom Tabs', () => {
++  beforeEach(() => {
++    CacheModule.getMemoryCacheMap().clear();
++    global.CACHE_KEYS = CacheModule.CACHE_KEYS;
++    global.getCache = CacheModule.getCache;
++    global.setCache = CacheModule.setCache;
++    global.NetworkScaleEngine = Engine;
++    global.NaxMapHost = NaxMapHost;
++    NaxMapHost.reset();
++    NetworkTabs.loadedNetworkTabs.clear();
++  });
++
++  // ---------------------------------------------------------------------------
++  // 1. Positive Tests: 4-Plugin Registry, Tab Switching, Persistence & Dispatch
++  // ---------------------------------------------------------------------------
++  describe('Positive: 4-Plugin Registration, Tab Persistence, Reactive Filters, Search & Breadcrumbs', () => {
++    it('registers all 4 renderer plugins, activates the selected tab, persists active tab state, and dispatches filter/search/breadcrumb changes without reloading the page', () => {
++      let reloadCalled = false;
++      const prevLocation = global.location;
++      global.location = {
++        search: '?renderer=svg',
++        reload() {
++          reloadCalled = true;
++        }
++      };
++
++      try {
++        const calls = {
++          svg: { render: 0, destroy: 0, filter: 0, search: 0, focus: 0, highlight: 0, zoomIn: 0, zoomOut: 0, fitView: 0, layout: 0 },
++          mermaid: { render: 0, destroy: 0, filter: 0, search: 0, focus: 0, highlight: 0 },
++          html: { render: 0, destroy: 0, filter: 0, search: 0, focus: 0, highlight: 0 },
++          canvas: { render: 0, destroy: 0, filter: 0, search: 0, focus: 0, highlight: 0 }
++        };
++
++        const makePlugin = (id) => ({
++          id,
++          init() {
++            this.inited = true;
++          },
++          render(state) {
++            calls[id].render++;
++            this.lastState = state;
++          },
++          destroy() {
++            calls[id].destroy++;
++          },
++          onFilterChange(state) {
++            calls[id].filter++;
++            this.lastState = state;
++          },
++          onSearch(query, matches, state) {
++            calls[id].search++;
++            this.lastQuery = query;
++            this.lastMatches = matches;
++            this.lastState = state;
++          },
++          onFocusSubtree(mac, subtree, state) {
++            calls[id].focus++;
++            this.lastFocusedMac = mac;
++            this.lastSubtree = subtree;
++            this.lastState = state;
++          },
++          onHighlightNode(mac) {
++            calls[id].highlight++;
++            this.lastHighlight = mac;
++          },
++          zoomIn() {
++            calls[id].zoomIn = (calls[id].zoomIn || 0) + 1;
++          },
++          zoomOut() {
++            calls[id].zoomOut = (calls[id].zoomOut || 0) + 1;
++          },
++          fitView() {
++            calls[id].fitView = (calls[id].fitView || 0) + 1;
++          },
++          setLayoutMode(mode) {
++            calls[id].layout = (calls[id].layout || 0) + 1;
++            this.lastLayoutMode = mode;
++          }
++        });
++
++        const plugins = {
++          svg: makePlugin('svg'),
++          mermaid: makePlugin('mermaid'),
++          html: makePlugin('html'),
++          canvas: makePlugin('canvas')
++        };
++
++        assert.equal(NaxMapHost.registerRenderer('svg', plugins.svg), true);
++        assert.equal(NaxMapHost.registerRenderer('mermaid', plugins.mermaid), true);
++        assert.equal(NaxMapHost.registerRenderer('html', plugins.html), true);
++        assert.equal(NaxMapHost.registerRenderer('canvas', plugins.canvas), true);
++        assert.deepEqual(NaxMapHost.getRegisteredRenderers(), ['svg', 'mermaid', 'html', 'canvas']);
++        assert.equal(NaxMapHost.getRenderer('svg'), plugins.svg);
++
++        const sampleDevices = [
++          { devMac: 'internet', devParentMAC: '', devName: 'Internet', devPresentLastScan: 1, devIsNetworkNodeDynamic: 1 },
++          { devMac: 'aa:bb:cc:00:00:01', devParentMAC: 'internet', devName: 'Core-Switch-01', devLastIP: '10.0.0.2', devParentPort: 1, devPresentLastScan: 1, devIsNetworkNodeDynamic: 1 },
++          { devMac: 'aa:bb:cc:00:00:02', devParentMAC: 'aa:bb:cc:00:00:01', devName: 'Lab-Workstation', devLastIP: '10.0.1.50', devParentPort: 5, devPresentLastScan: 1, devIsNetworkNodeDynamic: 0 },
++          { devMac: 'aa:bb:cc:00:00:03', devParentMAC: 'aa:bb:cc:00:00:01', devName: 'Offline-Printer', devLastIP: '10.0.1.99', devParentPort: 6, devPresentLastScan: 0, devIsArchived: 0, devIsNetworkNodeDynamic: 0 },
++          { devMac: 'aa:bb:cc:00:00:04', devParentMAC: 'aa:bb:cc:00:00:01', devName: 'Retired-NAS', devLastIP: '10.0.1.200', devParentPort: 7, devPresentLastScan: 0, devIsArchived: 1, devIsNetworkNodeDynamic: 0 }
++        ];
++
++        NaxMapHost.init({ search: '?renderer=svg', devices: sampleDevices });
++        assert.equal(NaxMapHost.getActiveRenderer(), 'svg');
++        assert.equal(CacheModule.getCache(CacheModule.CACHE_KEYS.ACTIVE_MAP_RENDERER), 'svg');
++        assert.ok(calls.svg.render >= 1);
++
++        // Switch across all 4 tabs and verify cache persistence + clean lifecycle handoff
++        for (const tabId of ['mermaid', 'html', 'canvas', 'svg']) {
++          const active = NaxMapHost.switchRenderer(tabId);
++          assert.equal(active, tabId);
++          assert.equal(NaxMapHost.getActiveRenderer(), tabId);
++          assert.equal(CacheModule.getCache(CacheModule.CACHE_KEYS.ACTIVE_MAP_RENDERER), tabId);
++          assert.ok(calls[tabId].render >= 1, `Expected ${tabId} renderer to be invoked`);
++        }
++        assert.ok(calls.mermaid.destroy >= 1);
++        assert.ok(calls.html.destroy >= 1);
++        assert.ok(calls.canvas.destroy >= 1);
++
++        // Reactive filter changes in-memory (no page reload)
++        NaxMapHost.applyFilters({ showOffline: false, showArchived: true, autoCluster: false, order: 'Port' });
++        assert.equal(NaxMapHost.getState().filters.showOffline, false);
++        assert.equal(NaxMapHost.getState().filters.showArchived, false, 'Archived must force-disable when showOffline is false');
++        assert.equal(NaxMapHost.getState().fullHierarchy.totalNodes, 3);
++        assert.ok(calls.svg.filter >= 1);
++
++        NaxMapHost.applyFilters({ showOffline: true, showArchived: true, autoCluster: true });
++        assert.equal(NaxMapHost.getState().fullHierarchy.totalNodes, 5);
++
++        // Search query dispatch
++        const matches = NaxMapHost.setSearchQuery('10.0.1.50');
++        assert.deepEqual(matches, ['aa:bb:cc:00:00:02']);
++        assert.equal(plugins.svg.lastQuery, '10.0.1.50');
++        assert.equal(NaxMapHost.getState().highlightedMac, 'aa:bb:cc:00:00:02');
++        assert.ok(calls.svg.search >= 1);
++        assert.ok(calls.svg.highlight >= 1);
++
++        // Subtree focus & breadcrumb path dispatch
++        const crumbs = NaxMapHost.focusSubtree('aa:bb:cc:00:00:01');
++        assert.equal(crumbs.length, 2);
++        assert.equal(crumbs[0].mac, 'internet');
++        assert.equal(crumbs[1].mac, 'aa:bb:cc:00:00:01');
++        assert.equal(crumbs[1].name, 'Core-Switch-01');
++        assert.equal(NaxMapHost.getState().activeSubtreeRoot.devMac, 'aa:bb:cc:00:00:01');
++        assert.ok(calls.svg.focus >= 1);
++
++        // Layout mode, zoom, fit, and Mermaid export
++        assert.equal(NaxMapHost.setLayoutMode('radial'), 'radial');
++        assert.equal(NaxMapHost.setLayoutMode('tree'), 'tree');
++        NaxMapHost.zoomIn();
++        NaxMapHost.zoomOut();
++        NaxMapHost.fitView();
++        assert.equal(calls.svg.zoomIn, 1);
++        assert.equal(calls.svg.zoomOut, 1);
++        assert.equal(calls.svg.fitView, 1);
++
++        const mmd = NaxMapHost.copyMermaid();
++        assert.ok(mmd.startsWith('flowchart LR'));
++        assert.ok(mmd.includes('Core-Switch-01'));
++
++        // Synthetic scale switching (100 -> cluster toggle/page -> back to Live 0)
++        NaxMapHost.setSyntheticScale(100);
++        assert.equal(NaxMapHost.getState().syntheticScale, 100);
++        assert.equal(NaxMapHost.getState().rawDevices.length, 100);
++        const clusters = NaxMapHost.getState().clusteredTree.clusters || [];
++        if (clusters.length > 0) {
++          NaxMapHost.toggleCluster(clusters[0].clusterId, true);
++          NaxMapHost.setClusterPage(clusters[0].clusterId, 0);
++        }
++
++        NaxMapHost.setSyntheticScale(0);
++        assert.equal(NaxMapHost.getState().syntheticScale, 0);
++        assert.equal(NaxMapHost.getState().rawDevices.length, 5);
++
++        assert.equal(reloadCalled, false, 'location.reload() must never be called');
++      } finally {
++        global.location = prevLocation;
++      }
++    });
++
++    it('synchronizes toolbar DOM elements, event listeners, and fallback renderers cleanly', () => {
++      const listeners = {};
++      const makeEl = (id, attrs = {}) => ({
++        id,
++        value: '',
++        checked: true,
++        disabled: false,
++        textContent: '',
++        innerHTML: '',
++        attributes: { ...attrs },
++        classList: {
++          classes: new Set(),
++          toggle(cls, force) {
++            if (force) this.classes.add(cls);
++            else this.classes.delete(cls);
++          },
++          add(...cls) { cls.forEach((c) => this.classes.add(c)); },
++          remove(...cls) { cls.forEach((c) => this.classes.delete(c)); }
++        },
++        getAttribute(k) { return this.attributes[k] || ''; },
++        setAttribute(k, v) { this.attributes[k] = String(v); },
++        querySelector() { return { textContent: '' }; },
++        querySelectorAll() {
++          return [
++            makeEl('tab_svg', { 'data-renderer': 'svg', role: 'tab' }),
++            makeEl('tab_mermaid', { 'data-renderer': 'mermaid', role: 'tab' })
++          ];
++        },
++        addEventListener(evt, fn) {
++          listeners[`${id}:${evt}`] = fn;
++        }
++      });
++
++      const elements = {
++        networkRendererTabs: makeEl('networkRendererTabs'),
++        networkTree: makeEl('networkTree'),
++        showOfflineNumber: makeEl('showOfflineNumber'),
++        showArchivedNumber: makeEl('showArchivedNumber'),
++        showOffline: makeEl('showOffline'),
++        showArchived: makeEl('showArchived'),
++        toggleAutoCluster: makeEl('toggleAutoCluster'),
++        naxSyntheticScaleSelect: makeEl('naxSyntheticScaleSelect'),
++        naxBtnLayoutMode: makeEl('naxBtnLayoutMode'),
++        naxMapSearchInput: makeEl('naxMapSearchInput'),
++        naxMapSearchCount: makeEl('naxMapSearchCount'),
++        naxMapBreadcrumb: makeEl('naxMapBreadcrumb'),
++        naxMapStatsBadge: makeEl('naxMapStatsBadge'),
++        naxBtnZoomIn: makeEl('naxBtnZoomIn'),
++        naxBtnZoomOut: makeEl('naxBtnZoomOut'),
++        naxBtnFitView: makeEl('naxBtnFitView'),
++        naxBtnCopyMermaid: makeEl('naxBtnCopyMermaid')
++      };
++
++      const prevDoc = global.document;
++      try {
++        global.document = {
++          getElementById(id) {
++            return elements[id] || null;
++          },
++          querySelector() {
++            return null;
++          },
++          querySelectorAll() {
++            return [makeEl('node1', { 'data-mac': 'internet' })];
++          }
++        };
++
++        NaxMapHost.init({ synthetic: 10 });
++        assert.ok(elements.networkTree.innerHTML.includes('nax-svg-canvas'));
++        assert.ok(elements.naxMapBreadcrumb.innerHTML.includes('Internet'));
++        assert.ok(elements.naxMapStatsBadge.textContent.includes('Synthetic (10)'));
++
++        // Trigger bound toolbar events
++        listeners['networkRendererTabs:click']({
++          preventDefault() {},
++          target: {
++            closest() {
++              return { getAttribute: () => 'html' };
++            },
++            getAttribute: () => 'html'
++          }
++        });
++        assert.equal(NaxMapHost.getActiveRenderer(), 'html');
++        assert.ok(elements.networkTree.innerHTML.includes('nax-html-stage'));
++
++        listeners['naxMapSearchInput:input']({ target: { value: 'Internet' } });
++        assert.equal(NaxMapHost.getState().searchQuery, 'Internet');
++
++        listeners['toggleAutoCluster:change']({ target: { checked: false } });
++        assert.equal(NaxMapHost.getState().filters.autoCluster, false);
++
++        listeners['naxSyntheticScaleSelect:change']({ target: { value: '1' } });
++        assert.equal(NaxMapHost.getState().syntheticScale, 1);
++
++        listeners['naxMapBreadcrumb:click']({
++          preventDefault() {},
++          target: {
++            closest() {
++              return { getAttribute: () => 'internet' };
++            },
++            getAttribute: () => 'internet'
++          }
++        });
++        listeners['naxBtnLayoutMode:click']();
++        assert.equal(NaxMapHost.getState().layoutMode, 'radial');
++      } finally {
++        global.document = prevDoc;
++      }
++    });
++
++    it('network-events.js and network-init.js integrate with NaxMapHost without page reloads', async () => {
++      const eventsSource = fs.readFileSync(
++        path.join(__dirname, '../../front/js/network-events.js'),
++        'utf8'
++      );
++      assert.ok(!eventsSource.includes('location.reload()'), 'front/js/network-events.js must not call location.reload()');
++
++      let applyFiltersArgs = null;
++      let changeHandler = null;
++      let offlineChecked = false;
++      let archivedChecked = true;
++      let clickedTab = false;
++
++      const prevJquery = global.$;
++      const prevHost = global.NaxMapHost;
++      const prevGetSetting = global.getSetting;
++      const prevGetAuthContext = global.getAuthContext;
++      try {
++        global.NaxMapHost = NaxMapHost;
++        const origApply = NaxMapHost.applyFilters;
++        NaxMapHost.applyFilters = function (opts) {
++          applyFiltersArgs = opts;
++          return origApply(opts);
++        };
++
++        const mockDataTable = {
++          rows() {
++            return {
++              eq() {
++                return {
++                  filter(pred) {
++                    pred(0);
++                    return [0];
++                  }
++                };
++              }
++            };
++          },
++          row() {
++            return {
++              node() {
++                return {
++                  getAttribute(attr) {
++                    return attr === 'data-mac' ? 'aa:bb:cc:dd:ee:02' : '';
++                  }
++                };
++              }
++            };
++          },
++          page: Object.assign(
++            function () {
++              return { draw() {} };
++            },
++            { len() { return 10; } }
++          )
++        };
++
++        const jqFn = function (selector) {
++          return {
++            length: 1,
++            first() { return this; },
++            text() { return this; },
++            removeClass() { return this; },
++            addClass() { return this; },
++            animate() { return this; },
++            offset() { return { top: 100 }; },
++            click() { clickedTab = true; },
++            DataTable() { return mockDataTable; },
++            is(pred) {
++              if (pred === ':checked') {
++                if (typeof selector === 'string' && selector.includes('showOffline')) {
++                  return offlineChecked;
++                }
++                if (typeof selector === 'string' && selector.includes('showArchived')) {
++                  return archivedChecked;
++                }
++              }
++              return false;
++            },
++            prop(key, val) {
++              if (key === 'checked' && typeof selector === 'string' && selector.includes('showArchived')) {
++                archivedChecked = Boolean(val);
++              }
++              return this;
++            },
++            attr(name) {
++              if (name === 'name') return 'showOffline';
++              if (selector && typeof selector === 'object') return selector[name] || '';
++              return '';
++            },
++            data(name) {
++              if (selector && typeof selector === 'object') return selector[name];
++              return undefined;
++            },
++            off() { return this; },
++            on(evtName, fn) {
++              if (String(evtName).startsWith('change')) {
++                changeHandler = fn;
++              }
++              return this;
++            }
++          };
++        };
++        jqFn.fn = {
++          DataTable: Object.assign(function () {}, {
++            isDataTable() { return true; }
++          })
++        };
++        jqFn.ajax = function (opts) {
++          opts.success({
++            results: [
++              { rowid: 1, devMac: 'internet', devParentMAC: '', devName: 'Internet', devPresentLastScan: 1, devIsArchived: 0, devIsNetworkNodeDynamic: 1 },
++              { rowid: 2, devMac: 'aa:bb:cc:dd:ee:01', devParentMAC: 'internet', devName: 'Switch-1', devParentPort: 1, devPresentLastScan: 0, devIsArchived: 0, devIsNetworkNodeDynamic: 1 },
++              { rowid: 3, devMac: 'aa:bb:cc:dd:ee:02', devParentMAC: 'internet', devName: 'Old-AP', devParentPort: 2, devPresentLastScan: 0, devIsArchived: 1, devIsNetworkNodeDynamic: 0 }
++            ]
++          });
++        };
++        global.$ = jqFn;
++        global.createArray = (v) => (v && v.includes('Port') ? ['Port'] : ['Name']);
++        global.getSetting = (k) => (k === 'UI_TOPOLOGY_ORDER' ? '["Name"]' : '["Switch"]');
++        global.getAuthContext = () => ({ token: 'test_token', apiBase: 'http://localhost', authHeader: {} });
++
++        NetworkInit.initNetworkTopology();
++        assert.equal(NaxMapHost.getState().liveDevices.length, 3);
++
++        // Also test Port sorting in initNetworkTopology
++        global.getSetting = (k) => (k === 'UI_TOPOLOGY_ORDER' ? '["Port"]' : '["Switch"]');
++        NetworkInit.initNetworkTopology();
++
++        // Also test empty results and 401 error branch in initNetworkTopology
++        global.showModalOK = () => {};
++        global.showMessage = () => {};
++        global.getString = (k) => k;
++        jqFn.ajax = function (opts) {
++          opts.success({ results: [] });
++          opts.error({ status: 401 }, 'error', 'Unauthorized');
++        };
++        NetworkInit.initNetworkTopology();
++
++        NetworkEvents.bindNetworkFilterEvents();
++        assert.equal(typeof changeHandler, 'function');
++
++        offlineChecked = false;
++        changeHandler.call({ name: 'showOffline' });
++        assert.ok(applyFiltersArgs !== null);
++        assert.equal(applyFiltersArgs.showOffline, false);
++        assert.equal(applyFiltersArgs.showArchived, false);
++
++        offlineChecked = true;
++        changeHandler.call({ name: 'showOffline' });
++
++        // Test handleNodeClick for network node and leaf node
++        NetworkEvents.handleNodeClick({ devisnetworknodedynamic: 1, mac: 'aa:bb:cc:dd:ee:01' });
++        assert.equal(clickedTab, true);
++        assert.equal(NaxMapHost.getState().highlightedMac, 'aa:bb:cc:dd:ee:01');
++
++        NetworkEvents.handleNodeClick({ devisnetworknodedynamic: 0, mac: 'aa:bb:cc:dd:ee:02', parentmac: 'aa:bb:cc:dd:ee:01' });
++        assert.equal(NaxMapHost.getState().highlightedMac, 'aa:bb:cc:dd:ee:02');
++        await new Promise((resolve) => setTimeout(resolve, 10));
++      } finally {
++        global.$ = prevJquery;
++        global.NaxMapHost = prevHost;
++        global.getSetting = prevGetSetting;
++        global.getAuthContext = prevGetAuthContext;
++      }
++    });
++  });
++
++  // ---------------------------------------------------------------------------
++  // 2. Negative / Security Tests: Hostile URL Params & Registration Guards
++  // ---------------------------------------------------------------------------
++  describe('Negative/Security: Hostile URL Parameters & XSS Prevention', () => {
++    it('unknown ?renderer=evil or non-numeric ?synthetic=evil query parameters fall back safely to default "svg" and 0 without injection', () => {
++      const p1 = NaxMapHost.parseUrlParams('?renderer=evil&synthetic=evil');
++      assert.equal(p1.renderer, 'svg');
++      assert.equal(p1.synthetic, 0);
++
++      const p2 = NaxMapHost.parseUrlParams('?renderer=%3Cscript%3Ealert(1)%3C/script%3E&synthetic=100;alert(1)');
++      assert.equal(p2.renderer, 'svg');
++      assert.equal(p2.synthetic, 0);
++
++      const p3 = NaxMapHost.parseUrlParams('?renderer=javascript:alert(1)&synthetic=-500');
++      assert.equal(p3.renderer, 'svg');
++      assert.equal(p3.synthetic, 0);
++
++      // Initialize host with hostile query parameters
++      const state = NaxMapHost.init({
++        search: '?renderer=evil"><script>alert(1)</script>&synthetic=evil'
++      });
++      assert.equal(state.activeRenderer, 'svg');
++      assert.equal(state.syntheticScale, 0);
++      assert.equal(CacheModule.getCache(CacheModule.CACHE_KEYS.ACTIVE_MAP_RENDERER), 'svg');
++
++      // Direct switchRenderer and setSyntheticScale with hostile inputs also fall back safely
++      assert.equal(NaxMapHost.switchRenderer('evil_renderer'), 'svg');
++      assert.equal(NaxMapHost.switchRenderer('<img src=x onerror=alert(1)>'), 'svg');
++      assert.equal(NaxMapHost.registerRenderer('evil', {}), false);
++
++      NaxMapHost.setSyntheticScale('evil');
++      assert.equal(NaxMapHost.getState().syntheticScale, 0);
++    });
++  });
++
++  // ---------------------------------------------------------------------------
++  // 3. Edge / Boundary Tests: 200 Bottom Infrastructure Nodes Lazy Loading
++  // ---------------------------------------------------------------------------
++  describe('Edge/Boundary: Lazy Bottom Switch/AP Tab Loading at 200 Infrastructure Nodes', () => {
++    it('with 200 bottom network infrastructure nodes (devIsNetworkNodeDynamic == 1), initial page load invokes loadConnectedDevices at most once (for the active tab) rather than 200 times', () => {
++      const loadedMacs = [];
++      const savedLeaves = [];
++      let tabChangeCallback = null;
++      const prevLoadConnectedDevices = global.loadConnectedDevices;
++      const prevSaveData = global.saveData;
++      const prevJquery = global.$;
++
++      try {
++        global.loadConnectedDevices = function (mac) {
++          loadedMacs.push(mac);
++        };
++        global.saveData = function (fnName, leafMac, nodeMac) {
++          savedLeaves.push({ fnName, leafMac, nodeMac });
++        };
++
++        const appendedPanes = [];
++        global.$ = function (selector) {
++          if (typeof selector === 'object' && selector !== null) {
++            return {
++              outerWidth() { return 80; },
++              attr(name) {
++                return selector[name] || '';
++              },
++              data(name) {
++                return selector[name] || '';
++              }
++            };
++          }
++          return {
++            length: 1,
++            width() { return 500; },
++            hasClass() { return false; },
++            addClass() { return this; },
++            removeClass() { return this; },
++            find() {
++              return {
++                each(fn) {
++                  fn.call({});
++                }
++              };
++            },
++            html() { return this; },
++            empty() {
++              appendedPanes.length = 0;
++              return this;
++            },
++            append(content) {
++              appendedPanes.push(content);
++              return this;
++            },
++            first() { return this; },
++            tab() { return this; },
++            attr() { return ''; },
++            data() { return 'fa:ce:00:00:00:01'; },
++            on(evtName, fn) {
++              if (String(evtName).includes('shown.bs.tab')) {
++                tabChangeCallback = fn;
++              }
++              return this;
++            }
++          };
++        };
++
++        // Construct 200 network infrastructure nodes (devIsNetworkNodeDynamic == 1)
++        const infraNodes = [];
++        for (let i = 1; i <= 200; i++) {
++          const b3 = ((i >>> 8) & 0xff).toString(16).padStart(2, '0');
++          const b4 = (i & 0xff).toString(16).padStart(2, '0');
++          infraNodes.push({
++            devMac: `fa:ce:00:00:${b3}:${b4}`,
++            devParentMAC: i === 1 ? '' : 'fa:ce:00:00:00:01',
++            devName: `Infra-Switch-${i}`,
++            devType: 'Switch',
++            devPresentLastScan: 1,
++            devIsNetworkNodeDynamic: 1,
++            node_ports_count: 24
++          });
++        }
++
++        // Render all 200 bottom tabs
++        NetworkTabs.renderNetworkTabs(infraNodes);
++
++        // Verify all 200 tab panes were created in DOM, but loadConnectedDevices ran ONLY ONCE!
++        assert.equal(appendedPanes.length, 200);
++        assert.equal(
++          loadedMacs.length,
++          1,
++          `Expected loadConnectedDevices to be called at most once on startup, but was called ${loadedMacs.length} times`
++        );
++        assert.equal(loadedMacs[0], 'fa:ce:00:00:00:01');
++        assert.equal(NetworkTabs.loadedNetworkTabs.size, 1);
++
++        // Re-activating the already-loaded first tab does NOT re-fetch
++        assert.equal(NetworkTabs.ensureNetworkTabLoaded('fa:ce:00:00:00:01'), false);
++        assert.equal(loadedMacs.length, 1);
++
++        // Clicking / showing the 50th tab lazy-loads ONLY that tab once
++        if (tabChangeCallback) {
++          tabChangeCallback({
++            target: { 'data-mytabmac': 'fa:ce:00:00:00:32', id: 'fa_ce_00_00_00_32_id' },
++            currentTarget: { 'data-mytabmac': 'fa:ce:00:00:00:32', id: 'fa_ce_00_00_00_32_id' }
++          });
++        } else {
++          NetworkTabs.ensureNetworkTabLoaded('fa:ce:00:00:00:32');
++        }
++        assert.equal(loadedMacs.length, 2);
++        assert.equal(loadedMacs[1], 'fa:ce:00:00:00:32');
++        assert.equal(NetworkTabs.loadedNetworkTabs.size, 2);
++
++        // Test updateLeaf assign/unassign and checkTabsOverflow
++        NetworkTabs.updateLeaf('fa:ce:00:00:99:99', 'assign');
++        NetworkTabs.updateLeaf('fa:ce:00:00:99:99', 'unassign');
++        assert.equal(savedLeaves.length, 2);
++        NetworkTabs.checkTabsOverflow();
++      } finally {
++        global.loadConnectedDevices = prevLoadConnectedDevices;
++        global.saveData = prevSaveData;
++        global.$ = prevJquery;
++      }
++    });
++  });
++});

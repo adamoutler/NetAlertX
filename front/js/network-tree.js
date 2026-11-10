@@ -111,21 +111,24 @@ function getChildren(node, childrenIndex, path, visited = [])
  * Build complete hierarchy starting from the Internet node
  * @returns {Object} Root hierarchy object
  */
-function getHierarchy()
+function getHierarchy(customList)
 {
   // reset counters before rebuilding the hierarchy
   leafNodesCount = 0;
   visibleNodesCount = 0;
   parentNodesCount = 0;
 
-  let internetNode = null;
-  const childrenIndex = buildChildrenIndex(deviceListGlobal);
+  const gScope = (typeof window !== 'undefined') ? window : globalThis;
+  const activeList = customList || (gScope && gScope.deviceListGlobal) || deviceListGlobal;
 
-  for(i in deviceListGlobal)
+  let internetNode = null;
+  const childrenIndex = buildChildrenIndex(activeList);
+
+  for(var i in activeList)
   {
-    if(deviceListGlobal[i].devMac.toLowerCase() == 'internet')
+    if(activeList[i].devMac.toLowerCase() == 'internet')
     {
-      internetNode = deviceListGlobal[i];
+      internetNode = activeList[i];
 
       return (getChildren(internetNode, childrenIndex, ''))
       break;
@@ -149,9 +152,9 @@ function getHierarchy()
  */
 function toggleSubTree(parentMac, treePath)
 {
-  treePath = treePath.split('|')
+  treePath = String(treePath || '').split('|')
 
-  parentMac = parentMac.toLowerCase()
+  parentMac = String(parentMac || '').toLowerCase()
 
   if(!hiddenMacs.includes(parentMac))
   {
@@ -159,11 +162,25 @@ function toggleSubTree(parentMac, treePath)
   }
   else
   {
-    removeItemFromArray(hiddenMacs, parentMac)
+    if (typeof removeItemFromArray === 'function') {
+      removeItemFromArray(hiddenMacs, parentMac)
+    } else {
+      const idx = hiddenMacs.indexOf(parentMac);
+      if (idx !== -1) hiddenMacs.splice(idx, 1);
+    }
+  }
+
+  const globalScope = (typeof window !== 'undefined') ? window : globalThis;
+  if (globalScope && globalScope.NaxMapHost && typeof globalScope.NaxMapHost.getState === 'function' && globalScope.NaxMapHost.getState().initialized) {
+    globalScope.NaxMapHost.getState().filters.hiddenMacs = new Set(hiddenMacs);
+    globalScope.NaxMapHost.applyFilters();
+    return;
   }
 
   updatedTree = getHierarchy()
-  myTree.refresh(updatedTree);
+  if (myTree && typeof myTree.refresh === 'function') {
+    myTree.refresh(updatedTree);
+  }
 
   // re-attach any onclick events
   attachTreeEvents();
@@ -210,6 +227,20 @@ function initTree(myHierarchy)
 {
   if(myHierarchy && myHierarchy.type !== "")
   {
+    const globalScope = (typeof window !== 'undefined') ? window : globalThis;
+    if (
+      globalScope &&
+      globalScope.NaxSvgRenderer &&
+      typeof globalScope.NaxSvgRenderer.renderHierarchy === 'function' &&
+      (!globalScope.Treeviz || (globalScope.NaxMapHost && globalScope.NaxMapHost.getState().initialized))
+    ) {
+      globalScope.NaxSvgRenderer.renderHierarchy(myHierarchy);
+      if (typeof hideSpinner === 'function') {
+        hideSpinner();
+      }
+      return;
+    }
+
     // calculate the drawing area based on the tree width and available screen size
     let baseFontSize = parseFloat($('html').css('font-size'));
     let treeAreaHeight = ($(window).height() - 155); ;
@@ -390,4 +421,27 @@ function initTree(myHierarchy)
   {
     console.error("getHierarchy() not returning expected result");
   }
+}
+
+const _naxTreeGlobal = (typeof window !== 'undefined') ? window : globalThis;
+if (_naxTreeGlobal) {
+  _naxTreeGlobal.buildChildrenIndex = buildChildrenIndex;
+  _naxTreeGlobal.getChildren = getChildren;
+  _naxTreeGlobal.getHierarchy = getHierarchy;
+  _naxTreeGlobal.toggleSubTree = toggleSubTree;
+  _naxTreeGlobal.attachTreeEvents = attachTreeEvents;
+  _naxTreeGlobal.initTree = initTree;
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    buildChildrenIndex,
+    getChildren,
+    getHierarchy,
+    toggleSubTree,
+    attachTreeEvents,
+    pxToEm,
+    emToPx,
+    initTree
+  };
 }

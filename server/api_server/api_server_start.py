@@ -442,7 +442,10 @@ def api_device_copy(payload=None):
 @validate_request(
     operation_id="update_device_column",
     summary="Update Device Column",
-    description="Update a specific database column for a device. Use this to mark devices as favorites (columnName='devFavorite', columnValue=1). See `get_favorite_devices` to retrieve them.",
+    description=(
+        "Update a specific database column for a device. Use this to mark devices as favorites "
+        "(columnName='devFavorite', columnValue=1). See `get_favorite_devices` to retrieve them."
+    ),
     path_params=[{
         "name": "mac",
         "description": "Device MAC address",
@@ -669,7 +672,10 @@ def api_get_devices(payload: DeviceListAllRequest = None):
 @validate_request(
     operation_id="delete_devices",
     summary="Delete Devices (Bulk / All)",
-    description="Delete devices by MAC address. Provide a list of MACs to delete specific devices, set confirm_delete_all=true with an empty macs list to delete ALL devices. Supports wildcard '*' matching.",
+    description=(
+        "Delete devices by MAC address. Provide a list of MACs to delete specific devices, "
+        "set confirm_delete_all=true with an empty macs list to delete ALL devices. Supports wildcard '*' matching."
+    ),
     request_model=DeleteDevicesRequest,
     tags=["devices"],
     auth_callable=is_authorized
@@ -1006,13 +1012,73 @@ def api_devices_favorite(payload=None):
     operation_id="get_network_topology",
     summary="Get Network Topology",
     description="Retrieve the network topology information showing device connections and network structure.",
+    query_params=[{
+        "name": "synthetic_count",
+        "in": "query",
+        "required": False,
+        "description": "Optional deterministic synthetic topology node count (1 to 30000)",
+        "schema": {"type": "integer", "minimum": 1, "maximum": 30000}
+    }, {
+        "name": "seed",
+        "in": "query",
+        "required": False,
+        "description": "Deterministic PRNG seed for synthetic topology generation (default 42)",
+        "schema": {"type": "integer", "default": 42}
+    }, {
+        "name": "include_hostile",
+        "in": "query",
+        "required": False,
+        "description": "Include adversarial XSS payloads in synthetic topology fields for security testing",
+        "schema": {"type": "boolean", "default": False}
+    }],
     response_model=NetworkTopologyResponse,
     tags=["devices"],
     auth_callable=is_authorized
 )
 def api_devices_network_topology(payload=None):
-    """Network topology mapping."""
+    """Return network topology mapping from live DB or deterministic synthetic fixture."""
     device_handler = DeviceInstance()
+
+    if "synthetic_count" in request.args:
+        raw_count = request.args.get("synthetic_count", "").strip()
+        try:
+            synthetic_count = int(raw_count)
+        except (TypeError, ValueError):
+            return jsonify({
+                "success": False,
+                "error": "synthetic_count must be between 1 and 30000",
+            }), 400
+
+        raw_seed = request.args.get("seed", "42").strip()
+        try:
+            seed = int(raw_seed) if raw_seed != "" else 42
+        except (TypeError, ValueError):
+            return jsonify({
+                "success": False,
+                "error": "seed must be an integer",
+            }), 400
+
+        raw_hostile = request.args.get("include_hostile", "false").strip().lower()
+        if raw_hostile in ("1", "true", "yes", "on"):
+            include_hostile = True
+        elif raw_hostile in ("0", "false", "no", "off", ""):
+            include_hostile = False
+        else:
+            return jsonify({
+                "success": False,
+                "error": "include_hostile must be a boolean",
+            }), 400
+
+        try:
+            result = device_handler.getNetworkTopology(
+                synthetic_count=synthetic_count,
+                seed=seed,
+                include_hostile=include_hostile,
+            )
+        except ValueError as exc:
+            return jsonify({"success": False, "error": str(exc)}), 400
+
+        return jsonify(result)
 
     result = device_handler.getNetworkTopology()
 

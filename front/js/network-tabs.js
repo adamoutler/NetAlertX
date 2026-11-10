@@ -1,96 +1,234 @@
 // network-tabs.js
-// Tab management and tab content rendering functions
+// Tab management and lazy-loaded tab content rendering functions
+
+const _naxTabsGlobal = (typeof window !== 'undefined') ? window : globalThis;
+
+/**
+ * Set of lowercase MAC addresses whose bottom Connected Devices DataTable
+ * has already been fetched via loadConnectedDevices(mac).
+ * Prevents 200+ concurrent /dbquery/read requests on initial page load.
+ * @type {Set<string>}
+ */
+var loadedNetworkTabs = new Set();
+if (_naxTabsGlobal) {
+  _naxTabsGlobal.loadedNetworkTabs = loadedNetworkTabs;
+}
+
+function getBottomNavTabsSelector() {
+  if (typeof $ !== 'function') return null;
+  const $scoped = $('.networkTable .nav-tabs');
+  if ($scoped && $scoped.length > 0) {
+    return $scoped;
+  }
+  return $('.nav-tabs');
+}
+
+function getBottomTabContentSelector() {
+  if (typeof $ !== 'function') return null;
+  const $scoped = $('.networkTable .tab-content');
+  if ($scoped && $scoped.length > 0) {
+    return $scoped;
+  }
+  return $('.tab-content');
+}
+
+/**
+ * Lazily load connected devices for a single bottom network node tab at most once.
+ *
+ * @param {string} mac
+ * @returns {boolean} True if loadConnectedDevices was invoked, false if already loaded
+ */
+function ensureNetworkTabLoaded(mac) {
+  if (!mac || typeof mac !== 'string') {
+    return false;
+  }
+  const normMac = mac.trim().toLowerCase();
+  if (!normMac || loadedNetworkTabs.has(normMac)) {
+    return false;
+  }
+  loadedNetworkTabs.add(normMac);
+
+  const loader = (typeof loadConnectedDevices === 'function')
+    ? loadConnectedDevices
+    : (_naxTabsGlobal && typeof _naxTabsGlobal.loadConnectedDevices === 'function'
+      ? _naxTabsGlobal.loadConnectedDevices
+      : null);
+
+  if (loader) {
+    loader(normMac);
+  }
+  return true;
+}
+
+/**
+ * Resolve which node in `nodes` should be active initially based on `?mac=` URL query,
+ * cached `activeNetworkTab`, or fallback to the first node (`nodes[0]`).
+ *
+ * @param {Array<Object>} nodes
+ * @returns {{ activeIndex: number, activeMac: string }}
+ */
+function resolveActiveNetworkTab(nodes) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  if (list.length === 0) {
+    return { activeIndex: -1, activeMac: '' };
+  }
+
+  let targetTabId = '';
+  const queryMac = (typeof getQueryString === 'function') ? getQueryString('mac') : '';
+  if (queryMac) {
+    targetTabId = `${String(queryMac).replace(/:/g, '_').toLowerCase()}_id`;
+  } else if (typeof getCache === 'function') {
+    const cachedTab = getCache('activeNetworkTab');
+    const emptyCheck = (typeof emptyArr !== 'undefined' && Array.isArray(emptyArr))
+      ? emptyArr
+      : ['', null, undefined, 'null', 'undefined'];
+    if (cachedTab && !emptyCheck.includes(cachedTab)) {
+      targetTabId = String(cachedTab).toLowerCase();
+    }
+  }
+
+  if (targetTabId) {
+    for (let i = 0; i < list.length; i++) {
+      const nodeMac = String(list[i]?.devMac || '').toLowerCase();
+      const candidateId = `${nodeMac.replace(/:/g, '_')}_id`;
+      if (candidateId === targetTabId) {
+        return { activeIndex: i, activeMac: nodeMac };
+      }
+    }
+  }
+
+  const firstMac = String(list[0]?.devMac || '').toLowerCase();
+  return { activeIndex: 0, activeMac: firstMac };
+}
 
 /**
  * Render network tabs from nodes
  * @param {Array} nodes - Array of network node objects
  */
 function renderNetworkTabs(nodes) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const { activeIndex } = resolveActiveNetworkTab(list);
   let html = '';
-  nodes.forEach((node, i) => {
+
+  list.forEach((node, i) => {
     const iconClass = node.devPresentLastScan == 1 ? "text-green" :
                       (node.devIsSleeping == 1 ? "text-aqua" :
                       (node.devAlertDown == 1 ? "text-red" : "text-gray50"));
 
     const portLabel = node.node_ports_count ? ` (${node.node_ports_count})` : '';
-    const icon = safeAtob(node.devIcon);
-    const id = node.devMac.replace(/:/g, '_');
+    const rawIcon = typeof safeAtob === 'function' ? safeAtob(node.devIcon) : '';
+    const icon = typeof sanitizeSvgIcon === 'function' ? sanitizeSvgIcon(rawIcon) : rawIcon;
+    const id = String(node.devMac || '').replace(/:/g, '_').toLowerCase();
+    const escapedTitle = typeof encodeSpecialChars === 'function'
+      ? encodeSpecialChars(node.devName)
+      : String(node.devName || '');
+    const isActive = (activeIndex >= 0 ? i === activeIndex : i === 0);
 
     html += `
-      <li class="networkNodeTabHeaders ${i === 0 ? 'active' : ''}">
-        <a href="#${id}" data-mytabmac="${node.devMac}" id="${id}_id" data-toggle="tab" title="${encodeSpecialChars(node.devName)}">
+      <li class="networkNodeTabHeaders ${isActive ? 'active' : ''}">
+        <a href="#${id}" data-mytabmac="${node.devMac}" id="${id}_id" data-toggle="tab" title="${escapedTitle}">
           <div class="icon ${iconClass}">${icon}</div>
-          <span class="node-name">${encodeSpecialChars(node.devName)}</span>${portLabel}
+          <span class="node-name">${escapedTitle}</span>${portLabel}
         </a>
       </li>`;
   });
 
-  $('.nav-tabs').html(html);
+  const $navTabs = getBottomNavTabsSelector();
+  if ($navTabs) {
+    $navTabs.html(html);
+  }
 
-  // populate tabs
-  renderNetworkTabContent(nodes);
+  // Populate tab panes and load ONLY the active tab's connected devices
+  renderNetworkTabContent(list);
 
-  // init selected (first) tab
+  // Initialize selected tab and bind lazy-load events
   initTab();
 
-  // init selected node highlighting
-  initSelectedNodeHighlighting()
+  // Initialize selected node highlighting
+  initSelectedNodeHighlighting();
 
   // Register events on tab change
-  $('a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
-    initSelectedNodeHighlighting()
-  });
+  if (typeof $ === 'function') {
+    $('a[data-toggle="tab"]').on('shown.bs.tab click', function (e) {
+      const tabEl = e && e.currentTarget ? e.currentTarget : (e && e.target ? e.target : this);
+      const mac = $(tabEl).attr('data-mytabmac') || $(tabEl).data('mytabmac');
+      if (mac) {
+        ensureNetworkTabLoaded(String(mac));
+      }
+      initSelectedNodeHighlighting();
+    });
+  }
 }
 
 /**
- * Render content for each network tab
+ * Render content for each network tab with lazy-loading for inactive tabs.
+ * Only the single active tab invokes loadConnectedDevices(node.devMac) on startup.
+ *
  * @param {Array} nodes - Array of network node objects
  */
 function renderNetworkTabContent(nodes) {
-  $('.tab-content').empty();
+  const list = Array.isArray(nodes) ? nodes : [];
+  loadedNetworkTabs.clear();
 
-  nodes.forEach((node, i) => {
-    const id = node.devMac.replace(/:/g, '_').toLowerCase();
+  const $tabContent = getBottomTabContentSelector();
+  if ($tabContent && typeof $tabContent.empty === 'function') {
+    $tabContent.empty();
+  }
 
-    const badge = badgeFromDevice(node);
+  if (list.length === 0) {
+    return;
+  }
 
+  const { activeIndex, activeMac } = resolveActiveNetworkTab(list);
+  const strFn = typeof getString === 'function' ? getString : (k) => k;
+  const encFn = typeof encodeSpecialChars === 'function' ? encodeSpecialChars : (s) => String(s ?? '');
+  const badgeFn = typeof badgeFromDevice === 'function'
+    ? badgeFromDevice
+    : () => ({ url: '#', cssClass: 'bg-green', iconHtml: '', label: 'Online' });
+  const devDataFn = typeof getDevDataByMac === 'function' ? getDevDataByMac : () => '';
+
+  list.forEach((node, i) => {
+    const nodeMac = String(node.devMac || '').toLowerCase();
+    const id = nodeMac.replace(/:/g, '_');
+
+    const badge = badgeFn(node);
     const badgeHtml = `<a href="${badge.url}" class="badge ${badge.cssClass}">${badge.iconHtml} ${badge.label}</a>`;
-    const parentId = node.devParentMAC.replace(/:/g, '_');
-
-    isRootNode = node.devParentMAC == "";
+    const parentMac = String(node.devParentMAC || '');
+    const isRootNode = parentMac === '';
+    const isActive = (activeIndex >= 0 ? i === activeIndex : i === 0);
 
     const paneHtml = `
-              <div class="tab-pane box box-aqua box-body ${i === 0 ? 'active' : ''}" id="${id}">
-                <h5><i class="fa fa-server"></i> ${getString('Network_Node')}</h5>
+              <div class="tab-pane box box-aqua box-body ${isActive ? 'active' : ''}" id="${id}">
+                <h5><i class="fa fa-server"></i> ${strFn('Network_Node')}</h5>
 
                 <div class="mb-3 row">
-                  <label class="col-sm-3 col-form-label fw-bold">${getString('DevDetail_Tab_Details')}</label>
+                  <label class="col-sm-3 col-form-label fw-bold">${strFn('DevDetail_Tab_Details')}</label>
                   <div class="col-sm-9">
-                    <a href="./deviceDetails.php?mac=${node.devMac}" target="_blank" class="anonymize">${encodeSpecialChars(node.devName)}</a>
+                    <a href="./deviceDetails.php?mac=${nodeMac}" target="_blank" class="anonymize">${encFn(node.devName)}</a>
                   </div>
                 </div>
 
                 <div class="mb-3 row">
                   <label class="col-sm-3 col-form-label fw-bold">MAC</label>
-                  <div class="col-sm-9 anonymize">${node.devMac}</div>
+                  <div class="col-sm-9 anonymize">${nodeMac}</div>
                 </div>
 
                 <div class="mb-3 row">
-                  <label class="col-sm-3 col-form-label fw-bold">${getString('Device_TableHead_Type')}</label>
-                  <div class="col-sm-9">${node.devType}</div>
+                  <label class="col-sm-3 col-form-label fw-bold">${strFn('Device_TableHead_Type')}</label>
+                  <div class="col-sm-9">${encFn(node.devType || '')}</div>
                 </div>
 
                 <div class="mb-3 row">
-                  <label class="col-sm-3 col-form-label fw-bold">${getString('Device_TableHead_Status')}</label>
+                  <label class="col-sm-3 col-form-label fw-bold">${strFn('Device_TableHead_Status')}</label>
                   <div class="col-sm-9">${badgeHtml}</div>
                 </div>
 
                 <div class="mb-3 row">
-                  <label class="col-sm-3 col-form-label fw-bold">${getString('Network_Parent')}</label>
+                  <label class="col-sm-3 col-form-label fw-bold">${strFn('Network_Parent')}</label>
                   <div class="col-sm-9">
                     ${isRootNode ? '' : `<a class="anonymize" href="#">`}
-                      <span my-data-mac="${node.devParentMAC}" data-mac="${node.devParentMAC}" data-devIsNetworkNodeDynamic="1" onclick="handleNodeClick(this)">
-                        ${isRootNode ? getString('Network_Root') : encodeSpecialChars(getDevDataByMac(node.devParentMAC, "devName"))}
+                      <span my-data-mac="${parentMac}" data-mac="${parentMac}" data-devIsNetworkNodeDynamic="1" onclick="handleNodeClick(this)">
+                        ${isRootNode ? strFn('Network_Root') : encFn(devDataFn(parentMac, "devName"))}
                       </span>
                     ${isRootNode ? '' : `</a>`}
                   </div>
@@ -99,77 +237,94 @@ function renderNetworkTabContent(nodes) {
                 <div class="box box-aqua box-body" id="connected">
                   <h5>
                     <i class="fa fa-sitemap fa-rotate-270"></i>
-                    ${getString('Network_Connected')}
+                    ${strFn('Network_Connected')}
                   </h5>
 
-                  <div id="leafs_${id}" class="table-responsive"></div>
+                  <div id="leafs_${id}" class="table-responsive" data-lazy-mac="${nodeMac}"></div>
                 </div>
               </div>
             `;
 
-    $('.tab-content').append(paneHtml);
-    loadConnectedDevices(node.devMac);
+    if ($tabContent && typeof $tabContent.append === 'function') {
+      $tabContent.append(paneHtml);
+    }
   });
+
+  // Eagerly load connected devices ONLY for the single active tab
+  if (activeMac) {
+    ensureNetworkTabLoaded(activeMac);
+  }
 }
 
 /**
  * Initialize the active tab based on cache or query parameter
  */
-function initTab()
-{
-  key = "activeNetworkTab"
+function initTab() {
+  const key = "activeNetworkTab";
+  let selectedTab = "internet_id";
 
-  // default selection
-  selectedTab = "Internet_id"
+  const target = (typeof getQueryString === 'function') ? getQueryString('mac') : '';
 
-  // the #target from the url
-  target = getQueryString('mac')
-
-  // update cookie if target specified
-  if(target != "")
-  {
-    setCache(key, target.replaceAll(":","_")+'_id') // _id is added so it doesn't conflict with AdminLTE tab behavior
+  if (target !== "") {
+    selectedTab = `${target.replaceAll(":", "_").toLowerCase()}_id`;
+    if (typeof setCache === 'function') {
+      setCache(key, selectedTab);
+    }
   }
 
-  // get the tab id from the cookie (already overridden by the target)
-  if(!emptyArr.includes(getCache(key)))
-  {
+  const emptyCheck = (typeof emptyArr !== 'undefined' && Array.isArray(emptyArr))
+    ? emptyArr
+    : ['', null, undefined, 'null', 'undefined'];
+
+  if (typeof getCache === 'function' && !emptyCheck.includes(getCache(key))) {
     selectedTab = getCache(key);
   }
 
-  // Activate panel
-  $('.nav-tabs a[id='+ selectedTab +']').tab('show');
+  if (typeof $ === 'function') {
+    const $tabLink = $(`.nav-tabs a[id="${selectedTab}"], .nav-tabs a[id="${String(selectedTab).toLowerCase()}"]`).first();
+    if ($tabLink && $tabLink.length && typeof $tabLink.tab === 'function') {
+      $tabLink.tab('show');
+      const mac = $tabLink.attr('data-mytabmac') || $tabLink.data('mytabmac');
+      if (mac) {
+        ensureNetworkTabLoaded(String(mac));
+      }
+    }
 
-  // When changed save new current tab
-  $('a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
-    setCache(key, $(e.target).attr('id'))
-  });
-
+    $('a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
+      const targetEl = e && e.target ? e.target : this;
+      const newId = $(targetEl).attr('id');
+      if (newId && typeof setCache === 'function') {
+        setCache(key, newId);
+      }
+      const mac = $(targetEl).attr('data-mytabmac') || $(targetEl).data('mytabmac');
+      if (mac) {
+        ensureNetworkTabLoaded(String(mac));
+      }
+    });
+  }
 }
 
 /**
  * Highlight the currently selected node in the tree
  */
-function initSelectedNodeHighlighting()
-{
+function initSelectedNodeHighlighting() {
+  if (typeof $ !== 'function') return;
 
-  var currentNodeMac = $(".networkNodeTabHeaders.active a").data("mytabmac");
+  const currentNodeMac = $(".networkNodeTabHeaders.active a").data("mytabmac");
 
-  // change highlighted node in the tree
-  selNode = $("#networkTree .highlightedNode")[0]
-
-  console.log(selNode)
-
-  if(selNode)
-  {
-    $(selNode).attr('class',  $(selNode).attr('class').replace('highlightedNode'))
+  if (typeof _naxTabsGlobal.NaxMapHost !== 'undefined' && _naxTabsGlobal.NaxMapHost && currentNodeMac) {
+    _naxTabsGlobal.NaxMapHost.highlightNode(String(currentNodeMac));
   }
 
-  newSelNode = $("#networkTree div[data-mac='"+currentNodeMac+"']")[0]
+  const selNode = $("#networkTree .highlightedNode")[0];
+  if (selNode) {
+    $(selNode).attr('class', ($(selNode).attr('class') || '').replace('highlightedNode', '').trim());
+  }
 
-  console.log(newSelNode)
-
-  $(newSelNode).attr('class',  $(newSelNode).attr('class') + ' highlightedNode')
+  const newSelNode = $(`#networkTree div[data-mac='${currentNodeMac}']`)[0];
+  if (newSelNode) {
+    $(newSelNode).attr('class', `${$(newSelNode).attr('class') || ''} highlightedNode`);
+  }
 }
 
 /**
@@ -178,9 +333,6 @@ function initSelectedNodeHighlighting()
  * @param {string} action - 'assign' or 'unassign'
  */
 function updateLeaf(leafMac, action) {
-  console.log(leafMac); // child
-  console.log(action);  // action
-
   const nodeMac = $(".networkNodeTabHeaders.active a").data("mytabmac") || "";
 
   if (action === "assign") {
@@ -190,13 +342,15 @@ function updateLeaf(leafMac, action) {
       showMessage(getString("Network_Cant_Assign"));
     } else {
       saveData("updateNetworkLeaf", leafMac, nodeMac);
-      setTimeout(() => location.reload(), 500);
+      loadedNetworkTabs.delete(String(nodeMac).toLowerCase());
+      ensureNetworkTabLoaded(String(nodeMac));
     }
-
   } else if (action === "unassign") {
     saveData("updateNetworkLeaf", leafMac, "");
-    setTimeout(() => location.reload(), 500);
-
+    if (nodeMac) {
+      loadedNetworkTabs.delete(String(nodeMac).toLowerCase());
+      ensureNetworkTabLoaded(String(nodeMac));
+    }
   } else {
     console.warn("Unknown action:", action);
   }
@@ -207,10 +361,10 @@ function updateLeaf(leafMac, action) {
  * Hides tab names when tabs overflow, shows them again when space is available
  */
 function checkTabsOverflow() {
-  const $ul = $('.nav-tabs');
+  const $ul = getBottomNavTabsSelector();
+  if (!$ul || !$ul.length) return;
   const $lis = $ul.find('li');
 
-  // First measure widths with current state
   let totalWidth = 0;
   $lis.each(function () {
     totalWidth += $(this).outerWidth(true);
@@ -222,35 +376,33 @@ function checkTabsOverflow() {
   if (isOverflowing) {
     if (!$ul.hasClass('hide-node-names')) {
       $ul.addClass('hide-node-names');
-
-      // Re-check: did hiding fix it?
-      requestAnimationFrame(() => {
-        let newTotal = 0;
-        $lis.each(function () {
-          newTotal += $(this).outerWidth(true);
-        });
-
-        if (newTotal > $ul.width()) {
-          // Still overflowing — do nothing, keep class
-        }
-      });
     }
-  } else {
-    if ($ul.hasClass('hide-node-names')) {
-      $ul.removeClass('hide-node-names');
-
-      // Re-check: did un-hiding break it?
+  } else if ($ul.hasClass('hide-node-names')) {
+    $ul.removeClass('hide-node-names');
+    if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => {
         let newTotal = 0;
         $lis.each(function () {
           newTotal += $(this).outerWidth(true);
         });
-
         if (newTotal > $ul.width()) {
-          // Oops, that broke it — re-hide
           $ul.addClass('hide-node-names');
         }
       });
     }
   }
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    loadedNetworkTabs,
+    ensureNetworkTabLoaded,
+    resolveActiveNetworkTab,
+    renderNetworkTabs,
+    renderNetworkTabContent,
+    initTab,
+    initSelectedNodeHighlighting,
+    updateLeaf,
+    checkTabsOverflow
+  };
 }

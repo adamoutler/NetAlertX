@@ -1,0 +1,72 @@
+{
+  "ticket": "NETALERTXN-3",
+  "timestamp": "2026-11-09T23:43:53.962Z",
+  "nodeVersion": "v22.22.1",
+  "platform": "linux",
+  "arch": "x64",
+  "uiScreenshots": "N/A - Non-UI Ticket",
+  "targetThresholdMs": 50,
+  "unitTestThresholdMs": 100,
+  "benchmarks": {
+    "1": {
+      "nodeCount": 1,
+      "generateSyntheticMs": 0.051,
+      "buildHierarchyMs": 0.086,
+      "buildClusteredTreeMs": 0.043,
+      "computeTreeLayoutMs": 0.026,
+      "totalPipelineMs": 0.156,
+      "computeRadialLayoutMs": 1.011,
+      "quadtreeViewportQueryMs": 0.1233,
+      "clusteredVisibleNodes": 1,
+      "clusterSuperNodesCount": 0,
+      "quadtreeIndexedNodes": 1,
+      "viewportHitsCount": 1,
+      "heapDeltaMB": 0.08
+    },
+    "100": {
+      "nodeCount": 100,
+      "generateSyntheticMs": 0.079,
+      "buildHierarchyMs": 0.09,
+      "buildClusteredTreeMs": 0.054,
+      "computeTreeLayoutMs": 0.084,
+      "totalPipelineMs": 0.229,
+      "computeRadialLayoutMs": 0.585,
+      "quadtreeViewportQueryMs": 0.0719,
+      "clusteredVisibleNodes": 100,
+      "clusterSuperNodesCount": 0,
+      "quadtreeIndexedNodes": 100,
+      "viewportHitsCount": 21,
+      "heapDeltaMB": 0.28
+    },
+    "1000": {
+      "nodeCount": 1000,
+      "generateSyntheticMs": 0.437,
+      "buildHierarchyMs": 0.599,
+      "buildClusteredTreeMs": 0.449,
+      "computeTreeLayoutMs": 0.102,
+      "totalPipelineMs": 1.15,
+      "computeRadialLayoutMs": 0.168,
+      "quadtreeViewportQueryMs": 0.009,
+      "clusteredVisibleNodes": 56,
+      "clusterSuperNodesCount": 42,
+      "quadtreeIndexedNodes": 56,
+      "viewportHitsCount": 25,
+      "heapDeltaMB": 0.96
+    },
+    "30000": {
+      "nodeCount": 30000,
+      "generateSyntheticMs": 18.148,
+      "buildHierarchyMs": 26.308,
+      "buildClusteredTreeMs": 18.183,
+      "computeTreeLayoutMs": 1.083,
+      "totalPipelineMs": 45.574,
+      "computeRadialLayoutMs": 1.011,
+      "quadtreeViewportQueryMs": 0.0126,
+      "clusteredVisibleNodes": 681,
+      "clusterSuperNodesCount": 480,
+      "quadtreeIndexedNodes": 681,
+      "viewportHitsCount": 28,
+      "heapDeltaMB": 20.52
+    }
+  }
+}

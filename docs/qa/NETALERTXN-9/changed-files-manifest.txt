@@ -1,0 +1,10 @@
+=== SHA-256 Checksums ===
+897cedd86c3c5649bfb33ab3de958754d217b828a74f7aa00e2939541d933989  front/js/network-map-mermaid.js
+884f9fa471443dd75bf04bd2ca11d5a526aad374a959af7cef3e9be786af1911  test/unit/network_map_mermaid.test.js
+697daaca246041825131a0ccd46ed7e715c9a02465f1668c5377b9b5705f8ab8  test/unit/network_map_mermaid_scale.test.js
+
+=== Line Counts ===
+  1932 front/js/network-map-mermaid.js
+   328 test/unit/network_map_mermaid.test.js
+   309 test/unit/network_map_mermaid_scale.test.js
+  2569 total

@@ -1,0 +1,25 @@
+{
+  "ticket": "NETALERTXN-20",
+  "svgCloseMetrics": {
+    "mountedNodes": 98,
+    "overlapCount": 0
+  },
+  "htmlRadialMetrics": {
+    "cam": {
+      "tx": 720,
+      "ty": 450,
+      "k": 0.55,
+      "minScale": 0.015,
+      "maxScale": 2.5
+    }
+  },
+  "canvasRadialMetrics": {
+    "cam": {
+      "tx": 720,
+      "ty": 450,
+      "k": 0.5,
+      "minScale": 0.02,
+      "maxScale": 4
+    }
+  }
+}

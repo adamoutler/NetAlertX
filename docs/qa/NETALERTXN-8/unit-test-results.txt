@@ -1,0 +1,126 @@
+TAP version 13
+# Subtest: NETALERTXN-9: [Plugin 2A / Mermaid DSL Compiler & Sanitizer] Strict Mermaid Flowchart Generator
+    # Subtest: Positive: Valid flowchart LR Syntax, Port/VLAN/SSID/Virtual Edges, classDef & linkStyle Colors
+        # Subtest: generateMermaidDSL produces valid flowchart LR syntax with accurate port/VLAN/SSID/virtual edge labels, --> / -.-> / -.- arrows, classDef status assignments, and linkStyle relationship colors
+        ok 1 - generateMermaidDSL produces valid flowchart LR syntax with accurate port/VLAN/SSID/virtual edge labels, --> / -.-> / -.- arrows, classDef status assignments, and linkStyle relationship colors
+          ---
+          duration_ms: 6.430099
+          type: 'test'
+          ...
+        # Subtest: locks window.mermaid with strict configuration and renders offline zero-dependency SVG with .mmd drawer & Copy Mermaid integration
+        ok 2 - locks window.mermaid with strict configuration and renders offline zero-dependency SVG with .mmd drawer & Copy Mermaid integration
+          ---
+          duration_ms: 30.38096
+          type: 'test'
+          ...
+        1..2
+    ok 1 - Positive: Valid flowchart LR Syntax, Port/VLAN/SSID/Virtual Edges, classDef & linkStyle Colors
+      ---
+      duration_ms: 37.860523
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: Directive Lockdown, Click Statement Blocking & HTML/SVG Escaping
+        # Subtest: hostile inputs devName = "%%{init: {'securityLevel': 'loose'}}%%\\nclick N_0 call alert(1)" and devSSID = 'WiFi| --> Evil["<script>alert(1)</script>"]' produce zero %%{ directives, zero click statements, and zero unescaped HTML tags in the DSL and rendered SVG
+        ok 1 - hostile inputs devName = "%%{init: {'securityLevel': 'loose'}}%%\\nclick N_0 call alert(1)" and devSSID = 'WiFi| --> Evil["<script>alert(1)</script>"]' produce zero %%{ directives, zero click statements, and zero unescaped HTML tags in the DSL and rendered SVG
+          ---
+          duration_ms: 0.612574
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: Directive Lockdown, Click Statement Blocking & HTML/SVG Escaping
+      ---
+      duration_ms: 0.723086
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: 1-Node Topology (Internet Only) & Empty Input Fallbacks
+        # Subtest: 1-node topology (Internet only) generates a valid single-node flowchart LR diagram without edge syntax errors
+        ok 1 - 1-node topology (Internet only) generates a valid single-node flowchart LR diagram without edge syntax errors
+          ---
+          duration_ms: 0.44041
+          type: 'test'
+          ...
+        1..1
+    ok 3 - Edge/Boundary: 1-Node Topology (Internet Only) & Empty Input Fallbacks
+      ---
+      duration_ms: 0.53996
+      type: 'suite'
+      ...
+    1..3
+ok 1 - NETALERTXN-9: [Plugin 2A / Mermaid DSL Compiler & Sanitizer] Strict Mermaid Flowchart Generator
+  ---
+  duration_ms: 40.416051
+  type: 'suite'
+  ...
+# Subtest: NETALERTXN-10: [Plugin 2B / Mermaid 30k Scale & Drill-Down] Backbone + Super-Node Bucket Summarization
+    # Subtest: Positive: 30k Scale Backbone + Summary Buckets, Switch Drill-Down, Bucket Pagination & Breadcrumbs
+        # Subtest: at N = 30,000 nodes, NaxMermaidRenderer produces a Mermaid diagram with <= 120 nodes representing the network backbone and summary buckets, and drilling into a switch or bucket pages through its leaf devices accurately
+        ok 1 - at N = 30,000 nodes, NaxMermaidRenderer produces a Mermaid diagram with <= 120 nodes representing the network backbone and summary buckets, and drilling into a switch or bucket pages through its leaf devices accurately
+          ---
+          duration_ms: 411.02824
+          type: 'test'
+          ...
+        1..1
+    ok 1 - Positive: 30k Scale Backbone + Summary Buckets, Switch Drill-Down, Bucket Pagination & Breadcrumbs
+      ---
+      duration_ms: 412.007054
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: Delegated DOM dataset.nodeId Lookup & Zero Inline JS Execution
+        # Subtest: clicking or hovering a Mermaid node maps N_<idx> back to the in-memory device model via dataset.nodeId without executing inline JS strings
+        ok 1 - clicking or hovering a Mermaid node maps N_<idx> back to the in-memory device model via dataset.nodeId without executing inline JS strings
+          ---
+          duration_ms: 5.247941
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: Delegated DOM dataset.nodeId Lookup & Zero Inline JS Execution
+      ---
+      duration_ms: 5.359889
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: Scale Benchmarks for N = 1, N = 80, N = 1,000, and N = 30,000 (< 200 ms)
+        # Subtest: N = 1, N = 80, N = 1,000, and N = 30,000 all compile and render in < 200 ms while respecting MAX_MERMAID_NODES = 120 and MAX_MERMAID_EDGES = 250
+        ok 1 - N = 1, N = 80, N = 1,000, and N = 30,000 all compile and render in < 200 ms while respecting MAX_MERMAID_NODES = 120 and MAX_MERMAID_EDGES = 250
+          ---
+          duration_ms: 141.275565
+          type: 'test'
+          ...
+        1..1
+    ok 3 - Edge/Boundary: Scale Benchmarks for N = 1, N = 80, N = 1,000, and N = 30,000 (< 200 ms)
+      ---
+      duration_ms: 141.409794
+      type: 'suite'
+      ...
+    1..3
+ok 2 - NETALERTXN-10: [Plugin 2B / Mermaid 30k Scale & Drill-Down] Backbone + Super-Node Bucket Summarization
+  ---
+  duration_ms: 560.061441
+  type: 'suite'
+  ...
+1..2
+# tests 7
+# suites 8
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 748.402893
+# start of coverage report
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# file                                | line % | branch % | funcs % | uncovered lines
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# front                               |        |          |         | 
+#  js                                 |        |          |         | 
+#   cache.js                          |  30.99 |    36.36 |   14.29 | 71-72 87-88 90-91 94-95 108-113 117-121 128-134 140-166 173-181 196-220 229-334 338-348 352-357 362-429 437-479 483-503 510-515 520-552 557-590 607-652
+#   network-map-host.js               |  66.04 |    36.60 |   50.91 | 35-40 49 61-62 64-65 67-68 70-71 75-76 80 85-86 90 111-112 130-131 134-135 138-139 141-142 155-158 173-175 235-255 275-276 309-311 328 345-386 391-392 446 478-490 501-502 505-506 512-513 518-520 524-525 529-530 535-540 545-548 576-589 596-604 609-610 637-638 641-642 648-649 661-671 681-730 739-758 780-783 805-808 812-816 829-830 855-856 863-865 878-888 897-904 907-908 911-912 915-916 929 932-951 953-971 977-978 980-981 992-1003 1012-1023 1036-1049 1053-1056 1060-1063 1067-1070 1075-1084 1090-1093 1097-1098 1102-1103 1107-1108 1112-1113 1126 1145-1148 1163-1167 1264 1267 1270-1271
+#   network-map-mermaid.js            |  92.30 |    61.28 |   92.31 | 91-96 103-108 117-125 136-142 165-166 181-184 214-215 234-235 266-267 373-375 393-394 436-437 497-505 598-599 601-605 620-629 705-706 709-710 761-762 828-829 1303-1304 1320-1321 1349 1351 1380-1387 1395-1399 1401-1405 1421-1422 1465-1466 1477-1479 1506-1507 1526-1536 1545-1547 1565-1567 1661-1662 1694-1695 1700-1701 1708-1709 1720 1723 1726 1740-1741 1805-1806 1860 1862-1864
+#   network-scale-engine.js           |  79.46 |    74.19 |   75.56 | 81-82 136-137 172-173 203-204 206-207 212-215 238-239 262-264 272-273 288-289 299-300 352-353 525-529 532-542 554-563 593-622 638-650 655-657 659-661 669-670 701-702 704-718 755-756 771-772 848-849 920-930 951-955 1114-1129 1180-1181 1207-1227 1230-1260 1272-1302 1321-1330 1412-1416 1453-1569
+# test                                |        |          |         | 
+#  unit                               |        |          |         | 
+#   network_map_mermaid_scale.test.js |  97.41 |    95.12 |   82.86 | 132-133 152-153 164-165 210-211
+#   network_map_mermaid.test.js       | 100.00 |    93.75 |  100.00 | 
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# all files                           |  77.54 |    62.98 |   70.00 | 
+# -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# end of coverage report

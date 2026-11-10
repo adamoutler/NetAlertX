@@ -1,0 +1,10 @@
+b968ee658c9bcfb990105b5db2345ba9b2fc05e3f49051241ce2d1030828a498  front/js/network-scale-engine.js
+384bb6f6ea7683f7b7794b3c85bc65fe127d95b26f5ee3c8bf2d33277300ed84  front/js/cache.js
+3f7fac1b71520b37ed8a9d423f7b7a92053ed0bb306ec8f743cd2e6db39e03b0  front/js/ui_components.js
+3d243363bd41b7070eb047ff191b0e0e0b853b35b8c7bec32b9cd2c977e9d1c5  test/unit/network_scale_engine.test.js
+
+  1831 front/js/network-scale-engine.js
+   668 front/js/cache.js
+  1443 front/js/ui_components.js
+   525 test/unit/network_scale_engine.test.js
+  4467 total

@@ -1,0 +1,15 @@
+=== SHA256 Checksums ===
+b4cfea67d661b4f0124c483a25a0c6c1fbaee83fa7629cc3585f2874149f9bff  front/js/network-map-svg.js
+32bc479cef262501a909a1bbcc3413564dbe23edf3f56615e54e377b9b2463fd  front/js/network-tree.js
+0a41729607db872d133bac4044109f83ef1657eb65d529130cdb38ed6c1c381e  test/unit/network_map_svg.test.js
+276112778a699c4a5307fb1a16c6222fa50f5d453c82c4a14c2e62a68aa6736b  test/unit/network_map_svg_scale.test.js
+e6014df4ffa7eafa66cbc2f94cad724bf23976ab7ed4708b39d4c801282adcaf  docs/qa/NETALERTXN-6/screenshots/svg-card-geometry.png
+4dbcffaa0f0e3a6fea3afe2d71f8472ac59f77d5efaacdf726b12cbc1c56fae6  docs/qa/NETALERTXN-7/screenshots/svg-30k-clusters.png
+2262f2949801f572dd458021aecb778fee0d94611f15a0efbcd1bdee8a70a2d4  docs/qa/NETALERTXN-5/screenshots/svg-100-and-30k.png
+
+=== Line Counts ===
+  2252 front/js/network-map-svg.js
+   447 front/js/network-tree.js
+   513 test/unit/network_map_svg.test.js
+   329 test/unit/network_map_svg_scale.test.js
+  3541 total

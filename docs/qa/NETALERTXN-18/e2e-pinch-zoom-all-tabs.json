@@ -1,0 +1,117 @@
+{
+  "ticket": "NETALERTXN-18",
+  "results": {
+    "svg": {
+      "camBefore": {
+        "tx": 16,
+        "ty": 258,
+        "k": 0.28503937007874014,
+        "minScale": 0.02,
+        "maxScale": 4
+      },
+      "camAfterPinch": {
+        "tx": -128,
+        "ty": 286,
+        "k": 0.5700787401574803,
+        "minScale": 0.02,
+        "maxScale": 4
+      },
+      "camAfterPan": {
+        "tx": -83,
+        "ty": 256,
+        "k": 0.5700787401574803,
+        "minScale": 0.02,
+        "maxScale": 4
+      },
+      "scaleRatio": 2,
+      "worldDriftX": 0,
+      "worldDriftY": 0,
+      "oneFingerDeltaX": 45,
+      "oneFingerDeltaY": -30
+    },
+    "mermaid": {
+      "camBefore": {
+        "tx": 0,
+        "ty": 0,
+        "k": 1,
+        "minScale": 0.15,
+        "maxScale": 4
+      },
+      "camAfterPinch": {
+        "tx": -160,
+        "ty": -230,
+        "k": 2,
+        "minScale": 0.15,
+        "maxScale": 4
+      },
+      "camAfterPan": {
+        "tx": -115,
+        "ty": -260,
+        "k": 2,
+        "minScale": 0.15,
+        "maxScale": 4
+      },
+      "scaleRatio": 2,
+      "worldDriftX": 0,
+      "worldDriftY": 0,
+      "oneFingerDeltaX": 45,
+      "oneFingerDeltaY": -30
+    },
+    "html": {
+      "camBefore": {
+        "tx": 16,
+        "ty": 249,
+        "k": 0.45,
+        "minScale": 0.015,
+        "maxScale": 2.5
+      },
+      "camAfterPinch": {
+        "tx": -128,
+        "ty": 268,
+        "k": 0.9,
+        "minScale": 0.015,
+        "maxScale": 2.5
+      },
+      "camAfterPan": {
+        "tx": -83,
+        "ty": 238,
+        "k": 0.9,
+        "minScale": 0.015,
+        "maxScale": 2.5
+      },
+      "scaleRatio": 2,
+      "worldDriftX": 0,
+      "worldDriftY": 0,
+      "oneFingerDeltaX": 45,
+      "oneFingerDeltaY": -30
+    },
+    "canvas": {
+      "camBefore": {
+        "tx": 48,
+        "ty": 266,
+        "k": 0.2346456692913386,
+        "minScale": 0.02,
+        "maxScale": 4
+      },
+      "camAfterPinch": {
+        "tx": -64,
+        "ty": 302,
+        "k": 0.4692913385826772,
+        "minScale": 0.02,
+        "maxScale": 4
+      },
+      "camAfterPan": {
+        "tx": -19,
+        "ty": 272,
+        "k": 0.4692913385826772,
+        "minScale": 0.02,
+        "maxScale": 4
+      },
+      "scaleRatio": 2,
+      "worldDriftX": 0,
+      "worldDriftY": 0,
+      "oneFingerDeltaX": 45,
+      "oneFingerDeltaY": -30
+    }
+  }
+}

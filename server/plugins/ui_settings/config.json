@@ -742,6 +742,34 @@
       ]
     },
     {
+      "function": "TOPOLOGY_RENDERER",
+      "type": {
+        "dataType": "string",
+        "elements": [
+          {
+            "elementType": "select",
+            "elementOptions": [{ "multiple": "false", "orderable": "false" }],
+            "transformers": []
+          }
+        ]
+      },
+      "default_value": "svg",
+      "options": ["svg", "mermaid", "html", "canvas"],
+      "localized": ["name", "description"],
+      "name": [
+        {
+          "language_code": "en_us",
+          "string": "Network Map Renderer"
+        }
+      ],
+      "description": [
+        {
+          "language_code": "en_us",
+          "string": "Default visualization engine used on the Network Map page (svg, mermaid, html, or canvas)."
+        }
+      ]
+    },
+    {
       "function": "WAIT_FOR_SETTINGS",
       "type": {
         "dataType": "boolean",

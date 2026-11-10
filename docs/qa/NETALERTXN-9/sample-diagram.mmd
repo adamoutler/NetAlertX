@@ -1,0 +1,43 @@
+flowchart LR
+  classDef online fill:#e6f9f0,stroke:#00a65a,stroke-width:2px,color:#0c3b24;
+  classDef flapping fill:#fff8e6,stroke:#f39c12,stroke-width:2px,color:#663c00;
+  classDef sleeping fill:#e6f9fd,stroke:#00c0ef,stroke-width:2px,color:#004455;
+  classDef archived fill:#f1f5f9,stroke:#808080,stroke-width:1.5px,color:#475569,stroke-dasharray:3 3;
+  classDef down fill:#fdecea,stroke:#dd4b39,stroke-width:2.5px,color:#6e1409;
+  classDef offline fill:#f3f4f6,stroke:#808080,stroke-width:1.5px,color:#4b5563;
+  classDef highlighted fill:#e0f7fa,stroke:#00c0ef,stroke-width:3px,color:#00363a;
+  N_0["Internet"]
+  N_1["Core-Router-01"]
+  N_2["Corp-WiFi-AP-01"]
+  N_3["Dist-Switch-HQ"]
+  N_4["IoT-Sensor-Down"]
+  N_5["SecOps-MacBook"]
+  N_6["Hypervisor-VM-01"]
+  N_7["Legacy-Printer"]
+  N_8["Prod-DB-Primary"]
+  N_0 -->|"P1 · VLAN 1"| N_1
+  N_1 -->|"P8 · VLAN 20"| N_2
+  N_1 -->|"P4 · VLAN 10"| N_3
+  N_2 -.->|"WiFi: IoT-Telemetry"| N_4
+  N_2 -.->|"WiFi: office_wifi"| N_5
+  N_3 -.-|"virtual"| N_6
+  N_3 -->|"P24 · VLAN 10"| N_7
+  N_3 -->|"P12 · VLAN 10"| N_8
+  class N_0 online;
+  class N_1 online;
+  class N_2 flapping;
+  class N_3 online;
+  class N_3 highlighted;
+  class N_4 down;
+  class N_5 online;
+  class N_6 sleeping;
+  class N_7 archived;
+  class N_8 online;
+  linkStyle 0 stroke:#f39c12,stroke-width:2px;
+  linkStyle 1 stroke:#dd4b39,stroke-width:2px;
+  linkStyle 2 stroke:#f39c12,stroke-width:2px;
+  linkStyle 3 stroke:#f39c12,stroke-width:2px;
+  linkStyle 4 stroke:#f39c12,stroke-width:2px;
+  linkStyle 5 stroke:#0060df,stroke-width:2px;
+  linkStyle 6 stroke:#f39c12,stroke-width:2px;
+  linkStyle 7 stroke:#00a65a,stroke-width:2px;

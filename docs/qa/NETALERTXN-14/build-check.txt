@@ -1,0 +1,8 @@
+$ ruff check test/test_network_map_frontend.py
+warning: The top-level linter settings are deprecated in favour of their counterparts in the `lint` section. Please update the following options in `pyproject.toml`:
+  - 'ignore' -> 'lint.ignore'
+All checks passed!
+EXIT_CODE=0
+
+$ node --check front/js/network-map-canvas.js test/unit/network_map_canvas.test.js test/e2e/network_map_plugins_scale.spec.js
+EXIT_CODE=0

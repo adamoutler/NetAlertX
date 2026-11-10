@@ -1,0 +1,2 @@
+$ node --check front/js/network-map-svg.js front/js/network-tree.js test/unit/network_map_svg.test.js test/unit/network_map_svg_scale.test.js
+EXIT_CODE=0

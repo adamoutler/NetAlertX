@@ -1,0 +1,89 @@
+TAP version 13
+# Error loading topology data: error Unauthorized
+# Authorization failed! API_TOKEN may be invalid. Check that API_TOKEN setting is correct and not empty.
+# Subtest: NETALERTXN-4: Tabbed Host Shell (NaxMapHost), Reactive Filters & Lazy Bottom Tabs
+    # Subtest: Positive: 4-Plugin Registration, Tab Persistence, Reactive Filters, Search & Breadcrumbs
+        # Subtest: registers all 4 renderer plugins, activates the selected tab, persists active tab state, and dispatches filter/search/breadcrumb changes without reloading the page
+        ok 1 - registers all 4 renderer plugins, activates the selected tab, persists active tab state, and dispatches filter/search/breadcrumb changes without reloading the page
+          ---
+          duration_ms: 14.950523
+          type: 'test'
+          ...
+        # Subtest: synchronizes toolbar DOM elements, event listeners, and fallback renderers cleanly
+        ok 2 - synchronizes toolbar DOM elements, event listeners, and fallback renderers cleanly
+          ---
+          duration_ms: 13.860677
+          type: 'test'
+          ...
+        # Subtest: network-events.js and network-init.js integrate with NaxMapHost without page reloads
+        ok 3 - network-events.js and network-init.js integrate with NaxMapHost without page reloads
+          ---
+          duration_ms: 16.076241
+          type: 'test'
+          ...
+        1..3
+    ok 1 - Positive: 4-Plugin Registration, Tab Persistence, Reactive Filters, Search & Breadcrumbs
+      ---
+      duration_ms: 46.077371
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: Hostile URL Parameters & XSS Prevention
+        # Subtest: unknown ?renderer=evil or non-numeric ?synthetic=evil query parameters fall back safely to default "svg" and 0 without injection
+        ok 1 - unknown ?renderer=evil or non-numeric ?synthetic=evil query parameters fall back safely to default "svg" and 0 without injection
+          ---
+          duration_ms: 0.551448
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: Hostile URL Parameters & XSS Prevention
+      ---
+      duration_ms: 0.66988
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: Lazy Bottom Switch/AP Tab Loading at 200 Infrastructure Nodes
+        # Subtest: with 200 bottom network infrastructure nodes (devIsNetworkNodeDynamic == 1), initial page load invokes loadConnectedDevices at most once (for the active tab) rather than 200 times
+        ok 1 - with 200 bottom network infrastructure nodes (devIsNetworkNodeDynamic == 1), initial page load invokes loadConnectedDevices at most once (for the active tab) rather than 200 times
+          ---
+          duration_ms: 3.401836
+          type: 'test'
+          ...
+        1..1
+    ok 3 - Edge/Boundary: Lazy Bottom Switch/AP Tab Loading at 200 Infrastructure Nodes
+      ---
+      duration_ms: 3.511818
+      type: 'suite'
+      ...
+    1..3
+ok 1 - NETALERTXN-4: Tabbed Host Shell (NaxMapHost), Reactive Filters & Lazy Bottom Tabs
+  ---
+  duration_ms: 51.588084
+  type: 'suite'
+  ...
+1..1
+# tests 5
+# suites 4
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 210.820018
+# start of coverage report
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# file                       | line % | branch % | funcs % | uncovered lines
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# front                      |        |          |         | 
+#  js                        |        |          |         | 
+#   cache.js                 |  30.99 |    34.78 |   14.29 | 71-72 87-88 90-91 94-95 108-113 117-121 128-134 140-166 173-181 196-220 229-334 338-348 352-357 362-429 437-479 483-503 510-515 520-552 557-590 607-652
+#   network-events.js        |  86.19 |    51.43 |   75.00 | 25-26 47-48 108-109 115-116 157-173
+#   network-init.js          |  84.38 |    47.92 |   77.78 | 33-36 58-59 65-70 141 153-154 156-157 159-160 163-166 180-186
+#   network-map-host.js      |  91.37 |    63.05 |   89.47 | 35-40 49 61-62 64-65 67-68 70-71 78-80 88-90 130-131 141-142 155-158 173-175 243-245 275-276 305-306 308-311 391-392 559-560 578-579 601-602 609-610 616-617 637-638 648-649 667-668 706-710 748 780 829-830 863-865 926-928 932-933 966-967 977-978 980-981 992-1003 1012-1023 1147-1148
+#   network-scale-engine.js  |  72.64 |    69.38 |   74.47 | 81-82 87-93 136-137 150-151 172-173 182 203-204 206-207 212-215 238-239 262-264 272-273 288-289 299-300 352-353 525-529 532-542 593-622 638-650 655-657 659-661 669-670 701-702 704-718 753-774 784-804 814-834 848-849 893-1074 1114-1129 1180-1181 1207-1227 1230-1260 1272-1302 1321-1330 1412-1416 1459-1466 1767-1774
+#   network-tabs.js          |  85.05 |    39.08 |   85.00 | 23 32 43-44 54 73-74 79 86-87 91-98 115 179-180 269-273 280-281 294-302 321-322 326-327 340 342 355-356 377-379 381-393
+# test                       |        |          |         | 
+#  unit                      |        |          |         | 
+#   network_map_host.test.js |  98.11 |    93.18 |   92.16 | 37-38 182-184 256 394 398 538-539 617-618
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# all files                  |  76.88 |    65.41 |   80.68 | 
+# --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# end of coverage report

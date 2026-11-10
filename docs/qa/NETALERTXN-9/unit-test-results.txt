@@ -1,0 +1,79 @@
+TAP version 13
+# Subtest: NETALERTXN-9: [Plugin 2A / Mermaid DSL Compiler & Sanitizer] Strict Mermaid Flowchart Generator
+    # Subtest: Positive: Valid flowchart LR Syntax, Port/VLAN/SSID/Virtual Edges, classDef & linkStyle Colors
+        # Subtest: generateMermaidDSL produces valid flowchart LR syntax with accurate port/VLAN/SSID/virtual edge labels, --> / -.-> / -.- arrows, classDef status assignments, and linkStyle relationship colors
+        ok 1 - generateMermaidDSL produces valid flowchart LR syntax with accurate port/VLAN/SSID/virtual edge labels, --> / -.-> / -.- arrows, classDef status assignments, and linkStyle relationship colors
+          ---
+          duration_ms: 6.381862
+          type: 'test'
+          ...
+        # Subtest: locks window.mermaid with strict configuration and renders offline zero-dependency SVG with .mmd drawer & Copy Mermaid integration
+        ok 2 - locks window.mermaid with strict configuration and renders offline zero-dependency SVG with .mmd drawer & Copy Mermaid integration
+          ---
+          duration_ms: 30.080599
+          type: 'test'
+          ...
+        1..2
+    ok 1 - Positive: Valid flowchart LR Syntax, Port/VLAN/SSID/Virtual Edges, classDef & linkStyle Colors
+      ---
+      duration_ms: 37.522853
+      type: 'suite'
+      ...
+    # Subtest: Negative/Security: Directive Lockdown, Click Statement Blocking & HTML/SVG Escaping
+        # Subtest: hostile inputs devName = "%%{init: {'securityLevel': 'loose'}}%%\\nclick N_0 call alert(1)" and devSSID = 'WiFi| --> Evil["<script>alert(1)</script>"]' produce zero %%{ directives, zero click statements, and zero unescaped HTML tags in the DSL and rendered SVG
+        ok 1 - hostile inputs devName = "%%{init: {'securityLevel': 'loose'}}%%\\nclick N_0 call alert(1)" and devSSID = 'WiFi| --> Evil["<script>alert(1)</script>"]' produce zero %%{ directives, zero click statements, and zero unescaped HTML tags in the DSL and rendered SVG
+          ---
+          duration_ms: 0.644846
+          type: 'test'
+          ...
+        1..1
+    ok 2 - Negative/Security: Directive Lockdown, Click Statement Blocking & HTML/SVG Escaping
+      ---
+      duration_ms: 0.760449
+      type: 'suite'
+      ...
+    # Subtest: Edge/Boundary: 1-Node Topology (Internet Only) & Empty Input Fallbacks
+        # Subtest: 1-node topology (Internet only) generates a valid single-node flowchart LR diagram without edge syntax errors
+        ok 1 - 1-node topology (Internet only) generates a valid single-node flowchart LR diagram without edge syntax errors
+          ---
+          duration_ms: 0.442953
+          type: 'test'
+          ...
+        1..1
+    ok 3 - Edge/Boundary: 1-Node Topology (Internet Only) & Empty Input Fallbacks
+      ---
+      duration_ms: 0.544032
+      type: 'suite'
+      ...
+    1..3
+ok 1 - NETALERTXN-9: [Plugin 2A / Mermaid DSL Compiler & Sanitizer] Strict Mermaid Flowchart Generator
+  ---
+  duration_ms: 40.10855
+  type: 'suite'
+  ...
+1..1
+# tests 4
+# suites 4
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 197.349063
+# start of coverage report
+# ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# file                          | line % | branch % | funcs % | uncovered lines
+# ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# front                         |        |          |         | 
+#  js                           |        |          |         | 
+#   cache.js                    |  30.54 |    21.05 |   14.29 | 71-72 80-82 87-88 90-91 94-95 108-113 117-121 128-134 140-166 173-181 196-220 229-334 338-348 352-357 362-429 437-479 483-503 510-515 520-552 557-590 607-652
+#   network-map-host.js         |  56.63 |    23.42 |   50.00 | 35-40 49 61-62 64-65 67-68 70-71 75-76 80 85-86 90 111-112 130-136 138-139 141-143 155-158 173-175 235-255 275-276 305-306 308-311 328 330 345-386 391-392 446 461-462 471-472 478-493 495-509 512-515 518-572 576-589 596-604 609-610 616-617 637-638 641-642 648-649 661-671 681-730 739-758 780-783 803-818 829-830 843-868 878-888 897-904 907-908 911-912 915-916 929 932-951 953-971 977-978 980-981 992-1003 1012-1023 1033-1034 1036-1051 1053-1058 1060-1065 1067-1072 1074-1088 1090-1095 1097-1100 1102-1105 1107-1110 1112-1113 1126 1145-1148 1163-1167 1183 1264 1267 1270-1271
+#   network-map-mermaid.js      |  83.62 |    49.71 |   86.54 | 91-96 103-108 117-125 136-142 165-166 181-184 214-215 234-235 266-267 324-325 373-375 379-380 393-394 401-403 411-413 436-437 446 453-470 497-505 598-599 601-605 620-629 705-706 709-710 761-762 828-829 872-879 898-942 1084-1085 1300-1301 1303-1304 1320-1321 1349 1351 1367-1378 1380-1387 1395-1399 1401-1405 1419-1424 1430-1443 1465-1466 1477-1479 1503-1504 1506-1507 1526-1536 1545-1547 1552 1558 1565-1567 1574-1575 1599-1626 1631-1632 1638-1639 1653-1665 1694-1695 1700-1701 1708-1709 1717 1720 1723 1726 1740-1741 1805-1806 1808-1809 1860 1862-1864 1929
+#   network-scale-engine.js     |  66.08 |    64.58 |   68.89 | 81-82 136-137 150-151 172-173 182 203-204 206-207 212-215 238-239 262-264 272-273 288-289 299-300 352-353 525-529 532-542 554-563 593-622 638-650 655-657 659-661 669-670 701-702 704-718 753-774 794-802 824-832 848-849 879-880 893-1074 1114-1129 1144-1158 1161-1170 1180-1181 1189-1193 1207-1227 1230-1260 1272-1302 1321-1330 1412-1416 1453-1569 1767-1774
+# test                          |        |          |         | 
+#  unit                         |        |          |         | 
+#   network_map_mermaid.test.js | 100.00 |    93.75 |  100.00 | 
+# ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# all files                     |  67.65 |    50.44 |   64.13 | 
+# ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# end of coverage report

@@ -1,0 +1,1008 @@
+diff --git a/server/api_server/api_server_start.py b/server/api_server/api_server_start.py
+index 7ca8afbf..fd7dd38f 100755
+--- a/server/api_server/api_server_start.py
++++ b/server/api_server/api_server_start.py
+@@ -442,7 +442,10 @@ def api_device_copy(payload=None):
+ @validate_request(
+     operation_id="update_device_column",
+     summary="Update Device Column",
+-    description="Update a specific database column for a device. Use this to mark devices as favorites (columnName='devFavorite', columnValue=1). See `get_favorite_devices` to retrieve them.",
++    description=(
++        "Update a specific database column for a device. Use this to mark devices as favorites "
++        "(columnName='devFavorite', columnValue=1). See `get_favorite_devices` to retrieve them."
++    ),
+     path_params=[{
+         "name": "mac",
+         "description": "Device MAC address",
+@@ -669,7 +672,10 @@ def api_get_devices(payload: DeviceListAllRequest = None):
+ @validate_request(
+     operation_id="delete_devices",
+     summary="Delete Devices (Bulk / All)",
+-    description="Delete devices by MAC address. Provide a list of MACs to delete specific devices, set confirm_delete_all=true with an empty macs list to delete ALL devices. Supports wildcard '*' matching.",
++    description=(
++        "Delete devices by MAC address. Provide a list of MACs to delete specific devices, "
++        "set confirm_delete_all=true with an empty macs list to delete ALL devices. Supports wildcard '*' matching."
++    ),
+     request_model=DeleteDevicesRequest,
+     tags=["devices"],
+     auth_callable=is_authorized
+@@ -1006,14 +1012,74 @@ def api_devices_favorite(payload=None):
+     operation_id="get_network_topology",
+     summary="Get Network Topology",
+     description="Retrieve the network topology information showing device connections and network structure.",
++    query_params=[{
++        "name": "synthetic_count",
++        "in": "query",
++        "required": False,
++        "description": "Optional deterministic synthetic topology node count (1 to 30000)",
++        "schema": {"type": "integer", "minimum": 1, "maximum": 30000}
++    }, {
++        "name": "seed",
++        "in": "query",
++        "required": False,
++        "description": "Deterministic PRNG seed for synthetic topology generation (default 42)",
++        "schema": {"type": "integer", "default": 42}
++    }, {
++        "name": "include_hostile",
++        "in": "query",
++        "required": False,
++        "description": "Include adversarial XSS payloads in synthetic topology fields for security testing",
++        "schema": {"type": "boolean", "default": False}
++    }],
+     response_model=NetworkTopologyResponse,
+     tags=["devices"],
+     auth_callable=is_authorized
+ )
+ def api_devices_network_topology(payload=None):
+-    """Network topology mapping."""
++    """Return network topology mapping from live DB or deterministic synthetic fixture."""
+     device_handler = DeviceInstance()
+ 
++    if "synthetic_count" in request.args:
++        raw_count = request.args.get("synthetic_count", "").strip()
++        try:
++            synthetic_count = int(raw_count)
++        except (TypeError, ValueError):
++            return jsonify({
++                "success": False,
++                "error": "synthetic_count must be between 1 and 30000",
++            }), 400
++
++        raw_seed = request.args.get("seed", "42").strip()
++        try:
++            seed = int(raw_seed) if raw_seed != "" else 42
++        except (TypeError, ValueError):
++            return jsonify({
++                "success": False,
++                "error": "seed must be an integer",
++            }), 400
++
++        raw_hostile = request.args.get("include_hostile", "false").strip().lower()
++        if raw_hostile in ("1", "true", "yes", "on"):
++            include_hostile = True
++        elif raw_hostile in ("0", "false", "no", "off", ""):
++            include_hostile = False
++        else:
++            return jsonify({
++                "success": False,
++                "error": "include_hostile must be a boolean",
++            }), 400
++
++        try:
++            result = device_handler.getNetworkTopology(
++                synthetic_count=synthetic_count,
++                seed=seed,
++                include_hostile=include_hostile,
++            )
++        except ValueError as exc:
++            return jsonify({"success": False, "error": str(exc)}), 400
++
++        return jsonify(result)
++
+     result = device_handler.getNetworkTopology()
+ 
+     return jsonify(result)
+diff --git a/server/models/device_instance.py b/server/models/device_instance.py
+index df2e07d5..05a26393 100755
+--- a/server/models/device_instance.py
++++ b/server/models/device_instance.py
+@@ -21,6 +21,7 @@ from db.authoritative_handler import (
+ from helper import is_random_mac, get_setting_value
+ from workflows.constants import VALID_DEVICE_COLUMNS
+ from utils.datetime_utils import timeNowUTC
++from utils.synthetic_topology import generate_synthetic_topology
+ 
+ 
+ class DeviceInstance:
+@@ -203,14 +204,122 @@ class DeviceInstance:
+             WHERE devFavorite = 1
+         """)
+ 
+-    def getNetworkTopology(self):
+-        rows = self._fetchall("""
+-            SELECT devName, devMac, devParentMAC, devParentPort, devVendor FROM Devices
+-        """)
+-        nodes = [{"id": r["devMac"], "name": r["devName"], "vendor": r["devVendor"]} for r in rows]
+-        links = [{"source": r["devParentMAC"], "target": r["devMac"], "port": r["devParentPort"]}
+-                 for r in rows if r["devParentMAC"]]
+-        return {"nodes": nodes, "links": links}
++    def getNetworkTopology(self, synthetic_count=None, seed=42, include_hostile=False):
++        """Return network topology nodes, links, and devices from the DB or a deterministic synthetic generator."""
++        if synthetic_count is not None:
++            return generate_synthetic_topology(
++                count=synthetic_count,
++                seed=seed,
++                include_hostile=include_hostile,
++            )
++
++        try:
++            rows = self._fetchall("SELECT * FROM DevicesView")
++        except sqlite3.OperationalError:
++            rows = self._fetchall("SELECT * FROM Devices")
++
++        raw_net_types = get_setting_value("NETWORK_DEVICE_TYPES") or []
++        if isinstance(raw_net_types, (list, tuple, set)):
++            network_types_lower = {str(t).strip().lower() for t in raw_net_types if t}
++        else:
++            network_types_lower = set()
++        if not network_types_lower:
++            network_types_lower = {
++                "ap", "access point", "gateway", "firewall", "hypervisor",
++                "powerline", "switch", "wlan", "plc", "router",
++                "usb lan adapter", "usb wifi adapter", "internet",
++            }
++
++        nodes = []
++        links = []
++        for idx, r in enumerate(rows, start=1):
++            dev_mac = r.get("devMac") if r.get("devMac") is not None else ""
++            dev_name = r.get("devName") if r.get("devName") is not None else ""
++            dev_parent_mac = r.get("devParentMAC") if r.get("devParentMAC") is not None else ""
++            dev_parent_port = r.get("devParentPort") if r.get("devParentPort") is not None else ""
++            dev_parent_rel_type = r.get("devParentRelType") or "default"
++            dev_ssid = r.get("devSSID") if r.get("devSSID") is not None else ""
++            dev_vlan = r.get("devVlan") if r.get("devVlan") is not None else ""
++            dev_type = r.get("devType") if r.get("devType") is not None else ""
++            dev_vendor = r.get("devVendor") if r.get("devVendor") is not None else ""
++            dev_last_ip = r.get("devLastIP") if r.get("devLastIP") is not None else ""
++            dev_icon = r.get("devIcon") if r.get("devIcon") is not None else ""
++            dev_present = int(r.get("devPresentLastScan") or 0)
++            dev_alert_down = int(r.get("devAlertDown") or 0)
++            dev_flapping = int(r.get("devFlapping") or 0)
++            dev_sleeping = int(r.get("devIsSleeping") or 0)
++            dev_archived = int(r.get("devIsArchived") or 0)
++            dev_new = int(r.get("devIsNew") or 0)
++
++            raw_net_node = r.get("devIsNetworkNodeDynamic")
++            if raw_net_node is None or raw_net_node == "":
++                is_net_node = 1 if (
++                    str(dev_mac).strip().lower() == "internet"
++                    or str(dev_type).strip().lower() in network_types_lower
++                ) else 0
++            else:
++                is_net_node = int(raw_net_node)
++
++            dev_status = r.get("devStatus")
++            if not dev_status:
++                if dev_new == 1:
++                    dev_status = "New"
++                elif dev_present == 1:
++                    dev_status = "On-line"
++                elif dev_sleeping == 1:
++                    dev_status = "Sleeping"
++                elif dev_alert_down != 0:
++                    dev_status = "Down"
++                elif dev_archived == 1:
++                    dev_status = "Archived"
++                else:
++                    dev_status = "Off-line"
++
++            node_entry = {
++                "rowid": r.get("rowid", idx),
++                "id": r.get("devMac"),
++                "name": r.get("devName"),
++                "vendor": r.get("devVendor"),
++                "devMac": dev_mac,
++                "devName": dev_name,
++                "devParentMAC": dev_parent_mac,
++                "devParentPort": dev_parent_port,
++                "devParentRelType": dev_parent_rel_type,
++                "devSSID": dev_ssid,
++                "devVlan": dev_vlan,
++                "devType": dev_type,
++                "devVendor": dev_vendor,
++                "devLastIP": dev_last_ip,
++                "devIcon": dev_icon,
++                "devPresentLastScan": dev_present,
++                "devAlertDown": dev_alert_down,
++                "devFlapping": dev_flapping,
++                "devIsSleeping": dev_sleeping,
++                "devIsArchived": dev_archived,
++                "devIsNew": dev_new,
++                "devIsNetworkNodeDynamic": is_net_node,
++                "devStatus": dev_status,
++                "devFirstConnection": r.get("devFirstConnection") or "",
++                "devLastConnection": r.get("devLastConnection") or "",
++            }
++            nodes.append(node_entry)
++
++            if r.get("devParentMAC"):
++                links.append({
++                    "source": r["devParentMAC"],
++                    "target": r["devMac"],
++                    "port": r.get("devParentPort"),
++                    "relType": dev_parent_rel_type,
++                    "ssid": dev_ssid,
++                    "vlan": dev_vlan,
++                })
++
++        return {
++            "success": True,
++            "nodes": nodes,
++            "links": links,
++            "devices": nodes,
++        }
+ 
+     def updateField(self, devGUID, field, value):
+         if not self.exists(devGUID):
+diff --git a/server/utils/synthetic_topology.py b/server/utils/synthetic_topology.py
+new file mode 100644
+index 00000000..7bf0d83a
+--- /dev/null
++++ b/server/utils/synthetic_topology.py
+@@ -0,0 +1,445 @@
++"""Deterministic synthetic network topology generator for scale benchmarking and QA."""
++
++from __future__ import annotations
++
++import base64
++import random
++
++MIN_SYNTHETIC_COUNT = 1
++MAX_SYNTHETIC_COUNT = 30000
++
++UI_ICONS: tuple[str, ...] = (
++    "PGkgY2xhc3M9ImZhIGZhLWNvbXB1dGVyIj48L2k+",
++    "PGkgY2xhc3M9ImZhIGZhLWV0aGVybmV0Ij48L2k+",
++    "PGkgY2xhc3M9ImZhIGZhLWdhbWVwYWQiPjwvaT4=",
++    "PGkgY2xhc3M9ImZhIGZhLWdsb2JlIj48L2k+",
++    "PGkgY2xhc3M9ImZhIGZhLWxhcHRvcCI+PC9pPg==",
++    "PGkgY2xhc3M9ImZhIGZhLWxpZ2h0YnVsYiI+PC9pPg==",
++    "PGkgY2xhc3M9ImZhIGZhLXNoaWVsZCI+PC9pPg==",
++    "PGkgY2xhc3M9ImZhIGZhLXdpZmkiPjwvaT4=",
++    "PGkgY2xhc3M9ImZhLXNvbGlkIGZhLXByaW50Ij48L2k+",
++    "PGkgY2xhc3M9ImZhLXNvbGlkIGZhLW1vYmlsZSI+PC9pPg==",
++    "PGkgY2xhc3M9ImZhLXNvbGlkIGZhLWhhcmQtZHJpdmUiPjwvaT4=",
++    "PGkgY2xhc3M9ImZhLXNvbGlkIGZhLXNlcnZlciI+PC9pPg==",
++    "PGkgY2xhc3M9ImZhLWJyYW5kcyBmYS1hbmRyb2lkIj48L2k+",
++)
++
++ROOT_GLOBE_ICON = "PGkgY2xhc3M9ImZhIGZhLWdsb2JlIj48L2k+"
++
++SYNTHETIC_SSIDS: tuple[str, ...] = (
++    "Garage wifi",
++    "guest net wifi",
++    "living room wifi",
++    "office wifi",
++)
++
++SYNTHETIC_VLANS: tuple[str, ...] = (
++    "1",
++    "10",
++    "20",
++    "100",
++)
++
++SYNTHETIC_REL_TYPES: tuple[str, ...] = (
++    "child",
++    "nic",
++    "virtual",
++    "logical",
++)
++
++SYNTHETIC_STATUSES: tuple[str, ...] = (
++    "online",
++    "flapping",
++    "sleeping",
++    "archived",
++    "down",
++    "offline",
++    "new",
++)
++
++# Pre-computed status tuple:
++# (status_key, devStatus, devPresentLastScan, devAlertDown, devFlapping, devIsSleeping, devIsArchived, devIsNew)
++_STATUS_PROFILES: tuple[tuple[str, str, int, int, int, int, int, int], ...] = (
++    ("online", "On-line", 1, 0, 0, 0, 0, 0),
++    ("flapping", "Flapping", 1, 0, 1, 0, 0, 0),
++    ("sleeping", "Sleeping", 0, 0, 0, 1, 0, 0),
++    ("archived", "Archived", 0, 0, 0, 0, 1, 0),
++    ("down", "Down", 0, 1, 0, 0, 0, 0),
++    ("offline", "Off-line", 0, 0, 0, 0, 0, 0),
++    ("new", "New", 1, 0, 0, 0, 0, 1),
++)
++
++_CORE_TYPES: tuple[str, ...] = ("Router", "Firewall", "Gateway")
++_AP_TYPES: tuple[str, ...] = ("AP", "Access Point", "WLAN")
++_WIRED_LEAF_TYPES: tuple[str, ...] = ("Desktop", "Server", "NAS", "Printer", "Camera", "TV", "Hypervisor")
++_WIFI_LEAF_TYPES: tuple[str, ...] = ("Laptop", "Phone", "Smartphone", "IoT", "Tablet")
++
++_VENDORS: tuple[str, ...] = (
++    "Cisco Systems",
++    "Ubiquiti Inc.",
++    "Arista Networks",
++    "Juniper Networks",
++    "Apple, Inc.",
++    "Dell Inc.",
++    "Intel Corporate",
++    "Samsung Electronics",
++    "Espressif Inc.",
++    "Raspberry Pi Trading",
++)
++
++_OUI_PREFIXES: tuple[str, ...] = (
++    "fa:ce:01",
++    "fa:ce:02",
++    "fa:ce:03",
++    "fa:ce:04",
++    "fa:ce:05",
++    "fa:ce:06",
++    "fa:ce:07",
++    "fa:ce:08",
++)
++
++_HEX_BYTE: tuple[str, ...] = tuple(f"{b:02x}" for b in range(256))
++_PORT_STRINGS: tuple[str, ...] = tuple(str(p) for p in range(1, 49))
++
++HOSTILE_PAYLOADS: tuple[dict[str, str], ...] = (
++    {
++        "devName": "<script>alert('xss-name')</script><img src=x onerror=alert(1)>",
++        "devSSID": "\" onmouseover=\"alert('xss-ssid')\" <svg onload=alert(1)>",
++        "devParentPort": "1\"><script>alert('xss-port')</script>",
++        "devVendor": "Vendor'><svg onload=alert(1)>",
++        "devIcon": base64.b64encode(b"<svg onload=alert(1)><script>alert(1)</script></svg>").decode("ascii"),
++    },
++    {
++        "devName": "Node\"><svg/onload=alert('xss')>",
++        "devSSID": "office wifi'><script>alert(1)</script>",
++        "devParentPort": "24' onclick='alert(1)'",
++        "devVendor": "<img src=1 onerror=alert('vendor')>",
++        "devIcon": base64.b64encode(b"<img src=x onerror=alert(1)><svg onload=alert(1)>").decode("ascii"),
++    },
++    {
++        "devName": "javascript:alert(1)//<iframe src=javascript:alert(1)>",
++        "devSSID": "guest net wifi\"><iframe src=\"javascript:alert(1)\"></iframe>",
++        "devParentPort": "48\"><svg onload=alert(1)>",
++        "devVendor": "EvilVendor\"><script>alert(1)</script>",
++        "devIcon": base64.b64encode(b"<svg><foreignObject><iframe src=\"javascript:alert(1)\"></iframe></foreignObject></svg>").decode("ascii"),
++    },
++)
++
++
++def clamp_synthetic_count(
++    count: int,
++    min_count: int = MIN_SYNTHETIC_COUNT,
++    max_count: int = MAX_SYNTHETIC_COUNT,
++) -> int:
++    """Clamp an integer synthetic node count into the supported [min_count, max_count] range."""
++    if isinstance(count, bool) or not isinstance(count, int):
++        raise ValueError(f"synthetic_count must be between {min_count} and {max_count}")
++    return max(min_count, min(max_count, count))
++
++
++def validate_synthetic_count(count: int) -> int:
++    """Validate that count is a strict integer within [1, 30000]."""
++    if (
++        isinstance(count, bool)
++        or not isinstance(count, int)
++        or count < MIN_SYNTHETIC_COUNT
++        or count > MAX_SYNTHETIC_COUNT
++    ):
++        raise ValueError(
++            f"synthetic_count must be between {MIN_SYNTHETIC_COUNT} and {MAX_SYNTHETIC_COUNT}"
++        )
++    return count
++
++
++def validate_seed(seed: int) -> int:
++    """Validate that seed is a strict integer."""
++    if isinstance(seed, bool) or not isinstance(seed, int):
++        raise ValueError("seed must be an integer")
++    return seed
++
++
++def generate_synthetic_devices(
++    count: int,
++    seed: int = 42,
++    include_hostile: bool = False,
++) -> list[dict]:
++    """Generate a deterministic multi-tier hierarchy of 1 to 30,000 synthetic devices."""
++    validate_synthetic_count(count)
++    validate_seed(seed)
++
++    rng = random.Random(seed)
++    seed_mix = rng.randint(1, 0xFFFF)
++
++    root_node: dict = {
++        "rowid": 1,
++        "id": "internet",
++        "name": "Internet",
++        "vendor": "ISP Gateway",
++        "devMac": "internet",
++        "devName": "Internet",
++        "devParentMAC": "",
++        "devParentPort": "",
++        "devParentRelType": "default",
++        "devSSID": "",
++        "devVlan": "1",
++        "devType": "Internet",
++        "devVendor": "ISP Gateway",
++        "devLastIP": "0.0.0.0",
++        "devIcon": ROOT_GLOBE_ICON,
++        "devPresentLastScan": 1,
++        "devAlertDown": 0,
++        "devFlapping": 0,
++        "devIsSleeping": 0,
++        "devIsArchived": 0,
++        "devIsNew": 0,
++        "devIsNetworkNodeDynamic": 1,
++        "devStatus": "On-line",
++        "status": "online",
++        "devFirstConnection": "2026-01-01 00:00:00",
++        "devLastConnection": "2026-01-01 12:00:00",
++    }
++
++    if count == 1:
++        if include_hostile:
++            payload = HOSTILE_PAYLOADS[0]
++            root_node["devName"] = payload["devName"]
++            root_node["name"] = payload["devName"]
++            root_node["devSSID"] = payload["devSSID"]
++            root_node["devParentPort"] = payload["devParentPort"]
++            root_node["devVendor"] = payload["devVendor"]
++            root_node["vendor"] = payload["devVendor"]
++            root_node["devIcon"] = payload["devIcon"]
++        return [root_node]
++
++    remaining = count - 1
++    if remaining == 1:
++        num_routers, num_switches, num_aps = 1, 0, 0
++    elif remaining == 2:
++        num_routers, num_switches, num_aps = 1, 1, 0
++    elif remaining == 3:
++        num_routers, num_switches, num_aps = 1, 1, 1
++    elif remaining <= 12:
++        num_routers = 1
++        num_switches = max(1, min(2, remaining // 4))
++        num_aps = max(1, min(4, remaining // 3))
++        if num_routers + num_switches + num_aps >= remaining:
++            num_aps = max(1, remaining - num_routers - num_switches - 1)
++    else:
++        num_routers = min(max(2, remaining // 200), 32)
++        num_switches = min(max(4, remaining // 35), 384)
++        num_aps = min(max(4, remaining // 25), 512)
++        if num_routers + num_switches + num_aps >= remaining:
++            num_switches = max(1, remaining // 4)
++            num_aps = max(1, remaining // 4)
++            num_routers = max(1, min(num_routers, remaining - num_switches - num_aps - 1))
++
++    router_end = 1 + num_routers
++    switch_end = router_end + num_switches
++    ap_end = switch_end + num_aps
++
++    # Local bindings for <500ms execution at 30,000 nodes
++    devices: list[dict] = [root_node] * count
++    devices[0] = root_node
++
++    oui_prefixes = _OUI_PREFIXES
++    hex_byte = _HEX_BYTE
++    port_strings = _PORT_STRINGS
++    ssids = SYNTHETIC_SSIDS
++    vlans = SYNTHETIC_VLANS
++    rel_types = SYNTHETIC_REL_TYPES
++    status_profiles = _STATUS_PROFILES
++    icons = UI_ICONS
++    icon_count = len(icons)
++    vendors = _VENDORS
++    vendor_count = len(vendors)
++    core_types = _CORE_TYPES
++    ap_types = _AP_TYPES
++    wired_leaf_types = _WIRED_LEAF_TYPES
++    wired_leaf_count = len(wired_leaf_types)
++    wifi_leaf_types = _WIFI_LEAF_TYPES
++    wifi_leaf_count = len(wifi_leaf_types)
++    hostile_payloads = HOSTILE_PAYLOADS
++    hostile_count = len(hostile_payloads)
++
++    for i in range(1, count):
++        mix = i + seed_mix
++        oui = oui_prefixes[mix & 7]
++        b3 = hex_byte[(i >> 16) & 0xFF]
++        b4 = hex_byte[(i >> 8) & 0xFF]
++        b5 = hex_byte[i & 0xFF]
++        mac = f"{oui}:{b3}:{b4}:{b5}"
++
++        ip_oct2 = (i >> 14) & 0xFF
++        ip_oct3 = (i >> 7) & 0x7F
++        ip_oct4 = (i & 0x7F) + 1
++        ip_addr = f"10.{ip_oct2}.{ip_oct3}.{ip_oct4}"
++
++        # Guarantee all 7 statuses appear in the first 7 non-root nodes, then realistic mix
++        if i <= 7:
++            status_idx = (i - 1) % 7
++        else:
++            bucket = (i * 37 + seed_mix) & 0x3F
++            if bucket < 42:
++                status_idx = 0  # online
++            elif bucket < 46:
++                status_idx = 1  # flapping
++            elif bucket < 50:
++                status_idx = 2  # sleeping
++            elif bucket < 53:
++                status_idx = 3  # archived
++            elif bucket < 56:
++                status_idx = 4  # down
++            elif bucket < 60:
++                status_idx = 5  # offline
++            else:
++                status_idx = 6  # new
++
++        (
++            status_key,
++            dev_status,
++            present_last_scan,
++            alert_down,
++            flapping,
++            is_sleeping,
++            is_archived,
++            is_new,
++        ) = status_profiles[status_idx]
++
++        # Guarantee all 4 relationship types appear in the first 4 non-root nodes
++        if i <= 4:
++            rel_type = rel_types[(i - 1) & 3]
++        else:
++            rel_bucket = (i + seed_mix) & 7
++            rel_type = "child" if rel_bucket < 4 else rel_types[rel_bucket & 3]
++
++        vendor = vendors[mix % vendor_count]
++        icon = icons[mix % icon_count]
++
++        if i < router_end:
++            # Tier 1: Core Routers / Firewalls -> parent is Internet (index 0 < i)
++            parent_mac = "internet"
++            parent_port = port_strings[(mix - 1) % 48]
++            dev_type = core_types[(i - 1) % 3]
++            dev_name = f"Core-{dev_type}-{i}"
++            ssid = ""
++            vlan = vlans[(i - 1) & 3]
++            is_network_node = 1
++        elif i < switch_end:
++            # Tier 2: Switches -> parent is a Tier 1 Router (1 <= parent_idx < router_end <= i)
++            sw_idx = i - router_end
++            parent_idx = 1 + (sw_idx % num_routers)
++            parent_mac = devices[parent_idx]["devMac"]
++            parent_port = port_strings[sw_idx % 48]
++            dev_type = "Switch"
++            dev_name = f"Switch-{sw_idx + 1}"
++            ssid = ""
++            vlan = vlans[sw_idx & 3]
++            is_network_node = 1
++        elif i < ap_end:
++            # Tier 3: WiFi APs -> parent is a Tier 2 Switch (router_end <= parent_idx < switch_end <= i)
++            ap_idx = i - switch_end
++            parent_idx = router_end + (ap_idx % num_switches)
++            parent_mac = devices[parent_idx]["devMac"]
++            parent_port = port_strings[ap_idx % 48]
++            dev_type = ap_types[ap_idx % 3]
++            dev_name = f"AP-{ap_idx + 1}"
++            ssid = ssids[ap_idx & 3]
++            vlan = vlans[ap_idx & 3]
++            is_network_node = 1
++        else:
++            # Tier 4: Leaf Endpoints -> attached to Switches (wired) or WiFi APs (wireless)
++            leaf_idx = i - ap_end
++            use_wifi = num_aps > 0 and ((leaf_idx & 1) == 1)
++            if use_wifi:
++                parent_idx = switch_end + ((leaf_idx >> 1) % num_aps)
++                parent_dev = devices[parent_idx]
++                parent_mac = parent_dev["devMac"]
++                parent_port = ""
++                ssid = parent_dev["devSSID"] or ssids[leaf_idx & 3]
++                vlan = parent_dev["devVlan"] or vlans[leaf_idx & 3]
++                dev_type = wifi_leaf_types[leaf_idx % wifi_leaf_count]
++                dev_name = f"{dev_type}-{leaf_idx + 1}"
++                is_network_node = 0
++            else:
++                if num_switches > 0:
++                    parent_idx = router_end + ((leaf_idx >> 1) % num_switches)
++                else:
++                    parent_idx = 1 + (leaf_idx % num_routers)
++                parent_dev = devices[parent_idx]
++                parent_mac = parent_dev["devMac"]
++                parent_port = port_strings[(leaf_idx >> 1) % 48]
++                ssid = ""
++                vlan = parent_dev["devVlan"] or vlans[leaf_idx & 3]
++                dev_type = wired_leaf_types[leaf_idx % wired_leaf_count]
++                dev_name = f"{dev_type}-{leaf_idx + 1}"
++                is_network_node = 1 if dev_type == "Hypervisor" else 0
++
++        if include_hostile and (i <= 3 or (i % 97) == 0):
++            payload = hostile_payloads[(i - 1) % hostile_count]
++            dev_name = payload["devName"]
++            ssid = payload["devSSID"]
++            parent_port = payload["devParentPort"]
++            vendor = payload["devVendor"]
++            icon = payload["devIcon"]
++
++        devices[i] = {
++            "rowid": i + 1,
++            "id": mac,
++            "name": dev_name,
++            "vendor": vendor,
++            "devMac": mac,
++            "devName": dev_name,
++            "devParentMAC": parent_mac,
++            "devParentPort": parent_port,
++            "devParentRelType": rel_type,
++            "devSSID": ssid,
++            "devVlan": vlan,
++            "devType": dev_type,
++            "devVendor": vendor,
++            "devLastIP": ip_addr,
++            "devIcon": icon,
++            "devPresentLastScan": present_last_scan,
++            "devAlertDown": alert_down,
++            "devFlapping": flapping,
++            "devIsSleeping": is_sleeping,
++            "devIsArchived": is_archived,
++            "devIsNew": is_new,
++            "devIsNetworkNodeDynamic": is_network_node,
++            "devStatus": dev_status,
++            "status": status_key,
++            "devFirstConnection": "2026-01-01 00:00:00",
++            "devLastConnection": "2026-01-01 12:00:00",
++        }
++
++    return devices
++
++
++def generate_synthetic_topology(
++    count: int,
++    seed: int = 42,
++    include_hostile: bool = False,
++) -> dict:
++    """Generate synthetic topology payload with nodes, links, and devices arrays."""
++    devices = generate_synthetic_devices(
++        count=count,
++        seed=seed,
++        include_hostile=include_hostile,
++    )
++    links = [
++        {
++            "source": d["devParentMAC"],
++            "target": d["devMac"],
++            "port": d["devParentPort"],
++            "relType": d["devParentRelType"],
++            "ssid": d["devSSID"],
++            "vlan": d["devVlan"],
++        }
++        for d in devices
++        if d["devParentMAC"]
++    ]
++    return {
++        "success": True,
++        "nodes": devices,
++        "links": links,
++        "devices": devices,
++    }
+diff --git a/test/api_endpoints/test_network_topology_scale.py b/test/api_endpoints/test_network_topology_scale.py
+new file mode 100644
+index 00000000..4627cd9d
+--- /dev/null
++++ b/test/api_endpoints/test_network_topology_scale.py
+@@ -0,0 +1,304 @@
++"""Unit and API tests for deterministic 1-to-30,000 node synthetic topology generation."""
++
++import base64
++import hashlib
++import json
++import random
++import time
++
++import pytest
++
++from api_server.api_server_start import app
++from helper import get_setting_value
++from models.device_instance import DeviceInstance
++from utils.synthetic_topology import (
++    SYNTHETIC_REL_TYPES,
++    SYNTHETIC_SSIDS,
++    SYNTHETIC_STATUSES,
++    SYNTHETIC_VLANS,
++    UI_ICONS,
++    clamp_synthetic_count,
++    generate_synthetic_devices,
++    generate_synthetic_topology,
++)
++
++REQUIRED_TOPOLOGY_FIELDS = {
++    "devMac",
++    "devName",
++    "devParentMAC",
++    "devParentPort",
++    "devParentRelType",
++    "devSSID",
++    "devVlan",
++    "devType",
++    "devVendor",
++    "devLastIP",
++    "devIcon",
++    "devPresentLastScan",
++    "devAlertDown",
++    "devFlapping",
++    "devIsSleeping",
++    "devIsArchived",
++    "devIsNew",
++    "devIsNetworkNodeDynamic",
++}
++
++
++@pytest.fixture(scope="session")
++def api_token():
++    """Retrieve the configured API token for authenticated endpoint requests."""
++    return get_setting_value("API_TOKEN")
++
++
++@pytest.fixture
++def client():
++    """Provide a Flask test client for API endpoint tests."""
++    with app.test_client() as test_client:
++        yield test_client
++
++
++def auth_headers(token: str) -> dict[str, str]:
++    """Build Bearer authorization headers for API requests."""
++    return {"Authorization": f"Bearer {token}"}
++
++
++def _hash_devices(devices: list[dict]) -> str:
++    """Compute a deterministic SHA-256 digest over a list of device dicts."""
++    serialized = json.dumps(devices, sort_keys=True, separators=(",", ":"))
++    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
++
++
++@pytest.mark.parametrize("count", [1, 100, 1000, 30000])
++def test_generate_synthetic_devices_counts_and_determinism(count: int):
++    """Verify exact node counts, root internet node, required fields, and deterministic hashes."""
++    first_run = generate_synthetic_devices(count, seed=42)
++    second_run = generate_synthetic_devices(count, seed=42)
++
++    assert len(first_run) == count
++    assert len(second_run) == count
++
++    root = first_run[0]
++    assert root["devMac"] == "internet"
++    assert root["devParentMAC"] == ""
++    assert root["devType"] == "Internet"
++    assert root["devPresentLastScan"] == 1
++    assert root["devIsNetworkNodeDynamic"] == 1
++    assert REQUIRED_TOPOLOGY_FIELDS.issubset(root.keys())
++
++    # Compare deterministic hashes (sample full list for <=1000, first/last slices for 30000 to keep test fast)
++    if count <= 1000:
++        assert _hash_devices(first_run) == _hash_devices(second_run)
++        if count > 1:
++            different_seed = generate_synthetic_devices(count, seed=99)
++            assert _hash_devices(first_run) != _hash_devices(different_seed)
++    else:
++        assert first_run == second_run
++        assert _hash_devices(first_run[:250] + first_run[-250:]) == _hash_devices(
++            second_run[:250] + second_run[-250:]
++        )
++
++
++def test_generate_synthetic_devices_tiers_ports_ssids_vlans_statuses_and_icons():
++    """Verify multi-tier hierarchy attributes, ports 1..48, SSIDs, VLANs, relTypes, statuses, and icons."""
++    devices = generate_synthetic_devices(100, seed=42)
++    assert len(devices) == 100
++
++    for dev in devices:
++        assert REQUIRED_TOPOLOGY_FIELDS.issubset(dev.keys())
++        assert dev["devIcon"] in UI_ICONS
++        if dev["devParentPort"] != "":
++            port_num = int(dev["devParentPort"])
++            assert 1 <= port_num <= 48
++
++    non_root = devices[1:]
++    observed_ssids = {d["devSSID"] for d in non_root if d["devSSID"]}
++    observed_vlans = {d["devVlan"] for d in non_root if d["devVlan"]}
++    observed_rel_types = {d["devParentRelType"] for d in non_root}
++    observed_statuses = {d["status"] for d in non_root}
++    observed_types = {d["devType"] for d in non_root}
++
++    assert observed_ssids == set(SYNTHETIC_SSIDS)
++    assert observed_vlans == set(SYNTHETIC_VLANS)
++    assert observed_rel_types == set(SYNTHETIC_REL_TYPES)
++    assert observed_statuses == set(SYNTHETIC_STATUSES)
++    assert "Switch" in observed_types
++    assert any(t in observed_types for t in ("Router", "Firewall", "Gateway"))
++    assert any(t in observed_types for t in ("AP", "Access Point", "WLAN"))
++
++
++def test_generate_synthetic_30000_speed_and_acyclic_connected_tree():
++    """Verify 30,000 nodes generate in < 500 ms and form a single connected tree with zero cycles."""
++    start = time.perf_counter()
++    devices = generate_synthetic_devices(30000, seed=42)
++    elapsed_ms = (time.perf_counter() - start) * 1000.0
++
++    assert len(devices) == 30000
++    assert elapsed_ms < 500.0, f"Expected < 500 ms for 30,000 nodes, took {elapsed_ms:.2f} ms"
++
++    parent_by_mac = {d["devMac"]: d["devParentMAC"] for d in devices}
++    assert len(parent_by_mac) == 30000
++    assert parent_by_mac["internet"] == ""
++
++    # Every node must reach 'internet' with zero cycles and bounded depth
++    verified_reaching_root = {"internet"}
++    for mac in parent_by_mac:
++        if mac in verified_reaching_root:
++            continue
++        visited_chain = []
++        curr = mac
++        steps = 0
++        while curr not in verified_reaching_root:
++            assert curr in parent_by_mac, f"Dangling parent MAC {curr}"
++            assert curr not in visited_chain, f"Cycle detected involving {curr}"
++            visited_chain.append(curr)
++            curr = parent_by_mac[curr]
++            steps += 1
++            assert steps <= 16, f"Exceeded maximum hierarchy depth from {mac}"
++        verified_reaching_root.update(visited_chain)
++
++    assert len(verified_reaching_root) == 30000
++
++
++@pytest.mark.parametrize("bad_count", [-5, -1, 0, 30001, 999999, "100", None, True, False])
++def test_generate_synthetic_devices_rejects_invalid_counts(bad_count):
++    """Verify negative, zero, excessive, or non-integer counts raise ValueError safely."""
++    with pytest.raises(ValueError, match="synthetic_count must be between 1 and 30000"):
++        generate_synthetic_devices(bad_count)
++
++
++@pytest.mark.parametrize("bad_seed", ["42", None, True, False, 3.14])
++def test_generate_synthetic_devices_rejects_invalid_seed(bad_seed):
++    """Verify non-integer seeds raise ValueError."""
++    with pytest.raises(ValueError, match="seed must be an integer"):
++        generate_synthetic_devices(10, seed=bad_seed)
++
++
++def test_clamp_synthetic_count_helper():
++    """Verify clamp_synthetic_count bounds valid integers and rejects non-integers."""
++    assert clamp_synthetic_count(-50) == 1
++    assert clamp_synthetic_count(0) == 1
++    assert clamp_synthetic_count(1) == 1
++    assert clamp_synthetic_count(1000) == 1000
++    assert clamp_synthetic_count(999999) == 30000
++    with pytest.raises(ValueError):
++        clamp_synthetic_count(True)
++
++
++def test_generate_synthetic_devices_hostile_xss_payloads():
++    """Verify include_hostile=True injects adversarial XSS payloads across target fields."""
++    devices = generate_synthetic_devices(20, seed=42, include_hostile=True)
++    assert len(devices) == 20
++    assert devices[0]["devMac"] == "internet"
++
++    hostile_node = devices[1]
++    assert "<script>" in hostile_node["devName"] or "onload=" in hostile_node["devName"]
++    assert "onload=" in hostile_node["devSSID"] or "<script>" in hostile_node["devSSID"]
++    assert "<script>" in hostile_node["devParentPort"] or "onclick=" in hostile_node["devParentPort"]
++    assert "onload=" in hostile_node["devVendor"] or "onerror=" in hostile_node["devVendor"]
++
++    decoded_icon = base64.b64decode(hostile_node["devIcon"]).decode("utf-8")
++    assert "<svg onload=alert(1)>" in decoded_icon
++
++    single_hostile = generate_synthetic_devices(1, seed=42, include_hostile=True)
++    assert single_hostile[0]["devMac"] == "internet"
++    assert "<svg onload=alert(1)>" in base64.b64decode(single_hostile[0]["devIcon"]).decode("utf-8")
++
++
++def test_generate_synthetic_topology_structure():
++    """Verify generate_synthetic_topology returns nodes, links, and devices."""
++    topo = generate_synthetic_topology(10, seed=42)
++    assert topo["success"] is True
++    assert len(topo["nodes"]) == 10
++    assert len(topo["devices"]) == 10
++    assert len(topo["links"]) == 9
++    assert all(link["source"] and link["target"] for link in topo["links"])
++
++
++def test_api_network_topology_synthetic_and_live_db(client, api_token):
++    """Verify GET /devices/network/topology supports synthetic fixtures and preserves live DB state."""
++    # Record initial DB device count to verify synthetic mode never writes to app.db
++    initial_devices = DeviceInstance().getAll()
++    initial_count = len(initial_devices)
++
++    resp = client.get(
++        "/devices/network/topology?synthetic_count=100&seed=42",
++        headers=auth_headers(api_token),
++    )
++    assert resp.status_code == 200
++    data = resp.get_json()
++    assert data["success"] is True
++    assert len(data["nodes"]) == 100
++    assert len(data["devices"]) == 100
++    assert len(data["links"]) == 99
++    assert data["devices"][0]["devMac"] == "internet"
++    assert REQUIRED_TOPOLOGY_FIELDS.issubset(data["devices"][0].keys())
++
++    # Confirm app.db was not modified by synthetic topology generation
++    after_devices = DeviceInstance().getAll()
++    assert len(after_devices) == initial_count
++
++    # Verify hostile flag on API endpoint
++    resp_hostile = client.get(
++        "/devices/network/topology?synthetic_count=10&seed=42&include_hostile=true",
++        headers=auth_headers(api_token),
++    )
++    assert resp_hostile.status_code == 200
++    hostile_data = resp_hostile.get_json()
++    decoded_icon = base64.b64decode(hostile_data["devices"][1]["devIcon"]).decode("utf-8")
++    assert "<svg onload=alert(1)>" in decoded_icon
++
++    # Verify live DB mode returns full topology attributes alongside backward-compatible nodes/links
++    test_mac = "aa:bb:cc:" + ":".join(f"{random.randint(0, 255):02x}" for _ in range(3))
++    client.post(
++        f"/device/{test_mac}",
++        json={
++            "createNew": True,
++            "devName": "ScaleTestSwitch",
++            "devType": "Switch",
++            "devVendor": "Cisco",
++            "devParentMAC": "internet",
++            "devParentPort": "12",
++            "devParentRelType": "child",
++            "devVlan": "10",
++        },
++        headers=auth_headers(api_token),
++    )
++    try:
++        live_resp = client.get("/devices/network/topology", headers=auth_headers(api_token))
++        assert live_resp.status_code == 200
++        live_data = live_resp.get_json()
++        assert "nodes" in live_data
++        assert "links" in live_data
++        assert "devices" in live_data
++        matched = [d for d in live_data["devices"] if d["devMac"].lower() == test_mac]
++        assert len(matched) == 1
++        dev_obj = matched[0]
++        assert REQUIRED_TOPOLOGY_FIELDS.issubset(dev_obj.keys())
++        assert dev_obj["devName"] == "ScaleTestSwitch"
++        assert dev_obj["devIsNetworkNodeDynamic"] == 1
++    finally:
++        client.delete("/devices", json={"macs": [test_mac]}, headers=auth_headers(api_token))
++
++
++@pytest.mark.parametrize(
++    "query_string",
++    [
++        "synthetic_count=-5",
++        "synthetic_count=0",
++        "synthetic_count=999999",
++        "synthetic_count=not_an_int",
++        "synthetic_count=",
++        "synthetic_count=10&seed=invalid_seed",
++        "synthetic_count=10&include_hostile=not_a_bool",
++    ],
++)
++def test_api_network_topology_rejects_invalid_params_with_400(client, api_token, query_string):
++    """Verify invalid synthetic_count, seed, or include_hostile query parameters return HTTP 400."""
++    resp = client.get(
++        f"/devices/network/topology?{query_string}",
++        headers=auth_headers(api_token),
++    )
++    assert resp.status_code == 400
++    body = resp.get_json()
++    assert body["success"] is False
++    assert "error" in body

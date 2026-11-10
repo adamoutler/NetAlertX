@@ -1,0 +1,23 @@
+=== SHA-256 Checksums ===
+7c3c328136cb46cc47e3f2fb5a8b360eb16b79b29d8428368b66ae71ecbbd457  front/network.php
+d641a7b3f83ca8c1bdb68fb98a6b49173717d7ea5154f3e5499e0ddb83d463c6  front/js/network-map-host.js
+97fc2e30e05248acad04e2371f1f316d83ecd09e7c6d73fe22aa085f32874493  front/js/network-init.js
+562f07e9bfe4f9dab9a235e993a7a2ecb0311f50d9754d7e7ab78afd3563dafa  front/js/network-tabs.js
+d2f5018af292f681d91b72473dd566e6fdfca24fa4d8c114052f6e080d565f51  front/js/network-events.js
+a466ed0e391f39c8fd9f8484b4282d040cf43e770030c38e7557b401c8e4582f  front/css/app.css
+ba614d8eb584ae47e54ea65b87e0d205d74966a25501ad7ff5e1f4fa4c0ed59b  front/css/dark-patch.css
+46274057d945c1cf66da69997f1fcf488689725f1e3ce0dabb6377b56d708eff  server/plugins/ui_settings/config.json
+8d10f08e96ca0aaec5e4e937bb03588ac8e4023d779281a6beaadd8138980bb8  test/unit/network_map_host.test.js
+556397a2b8adbc2ab6d884b282a289a45ea1158f682494b1d975c795d272ed20  docs/qa/NETALERTXN-4/screenshots/host-toolbar.png
+
+=== Line Counts (wc -l) ===
+   178 front/network.php
+  1275 front/js/network-map-host.js
+   192 front/js/network-init.js
+   408 front/js/network-tabs.js
+   181 front/js/network-events.js
+  3613 front/css/app.css
+   903 front/css/dark-patch.css
+   801 server/plugins/ui_settings/config.json
+   635 test/unit/network_map_host.test.js
+  8186 total

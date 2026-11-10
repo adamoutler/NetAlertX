@@ -1,0 +1,16 @@
+warning: The top-level linter settings are deprecated in favour of their counterparts in the `lint` section. Please update the following options in `pyproject.toml`:
+  - 'ignore' -> 'lint.ignore'
+All checks passed!
+SYNTAX_CHECK_OK: front/js/network-scale-engine.js front/js/cache.js front/js/ui_components.js
+$ php -l front/network.php && node --check front/js/network-map-host.js front/js/network-init.js front/js/network-tabs.js front/js/network-events.js
+No syntax errors detected in front/network.php
+EXIT_CODE=0
+
+$ pytest test/plugins/test_plugin_conventions.py -q
+........................................................................ [ 16%]
+........................................................................ [ 33%]
+........................................................................ [ 50%]
+........................................................................ [ 66%]
+........................................................................ [ 83%]
+........................................................................ [100%]
+432 passed in 0.68s

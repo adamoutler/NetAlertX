@@ -1,0 +1,12 @@
+=== SHA-256 Checksums ===
+1eb17a1423248c3766f251f6df071b0453c22e9a49a75271b8d7bbf431918154  front/js/network-map-canvas.js
+6247ed58236ceb770d3d8b4e3c6fe35efd9d30d15c139c729d02d87f66a61e31  test/unit/network_map_canvas.test.js
+6dff916f59276da866d3e90e306952b6019fd7366f44057accec59df08d174b1  test/e2e/network_map_plugins_scale.spec.js
+c46bb371fc4c7b7e824cca55dea58a08579bd840d1bec2415e989403078ae781  test/test_network_map_frontend.py
+
+=== Line Counts ===
+  2326 front/js/network-map-canvas.js
+   756 test/unit/network_map_canvas.test.js
+   514 test/e2e/network_map_plugins_scale.spec.js
+   146 test/test_network_map_frontend.py
+  3742 total

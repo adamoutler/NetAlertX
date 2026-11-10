@@ -796,3 +796,108 @@ table.dataTable tbody  tr.selected, table.dataTable tbody  tr  .selected
   font-size: .85em;
   cursor: pointer;
 }
+
+/* -----------------------------------------------------------------------------
+   Network Map Host Shell & 4-Plugin Dark Theme Overrides (NETALERTXN-4..15)
+----------------------------------------------------------------------------- */
+.nax-netmap-toolbar {
+  background-color: #272c30;
+  border-color: #3d444b;
+  border-top-color: var(--color-aqua);
+  color: var(--color-lightgray);
+}
+
+.nax-netmap-toolbar-secondary {
+  border-top-color: #353c42;
+}
+
+#networkRendererTabs,
+.nax-renderer-tabs {
+  background-color: #1e2226;
+  border-color: #353c42;
+}
+
+.nax-renderer-tab-btn {
+  color: var(--color-lightgray);
+}
+
+.nax-renderer-tab-btn:hover {
+  color: #ffffff;
+  background-color: rgba(0, 192, 239, 0.16);
+}
+
+.nax-renderer-tab-item.active .nax-renderer-tab-btn,
+.nax-renderer-tab-btn.active {
+  color: #ffffff;
+  background-color: #007997;
+  border-color: var(--color-aqua);
+}
+
+.nax-toolbar-label,
+.nax-breadcrumb-label {
+  color: var(--color-lightgray);
+}
+
+.nax-toolbar-toggles {
+  background-color: #30383f;
+  border-color: #3d444b;
+}
+
+.nax-breadcrumb-item {
+  background-color: #353c42;
+  border-color: #485158;
+  color: var(--color-lightgray);
+}
+
+.nax-breadcrumb-item:hover {
+  background-color: #485158;
+  color: #ffffff;
+}
+
+.nax-breadcrumb-item.active {
+  background-color: #007997;
+  border-color: var(--color-aqua);
+  color: #ffffff;
+}
+
+#naxMapStatsBadge,
+.nax-map-stats-badge {
+  background-color: #1e2226;
+  border-color: #353c42;
+  color: var(--color-lightgray);
+}
+
+#networkTree.nax-map-viewport {
+  background-color: #21262a;
+  background-image: radial-gradient(#353c42 1px, transparent 1px);
+  border-color: #3d444b;
+}
+
+.nax-mermaid-banner {
+  background-color: #3b2e13;
+  border-color: #b1720c;
+  color: #f9d58b;
+}
+
+.nax-html-card {
+  background-color: #272c30;
+  border-color: #3d444b;
+  color: var(--color-lightgray);
+}
+
+.nax-port-chip {
+  background-color: #353c42;
+  color: #e2e8f0;
+}
+
+.nax-cluster-card {
+  background-color: #2d271a;
+  border-color: #b1720c;
+  color: var(--color-lightgray);
+}
+
+#naxCanvasMinimap {
+  background-color: rgba(30, 34, 38, 0.9);
+  border-color: var(--color-aqua);
+}
+

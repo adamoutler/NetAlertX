@@ -1,0 +1,5 @@
+$ node --check front/js/network-map-canvas.js
+EXIT_CODE=0
+
+$ node --check test/unit/network_map_canvas.test.js
+EXIT_CODE=0

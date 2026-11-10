@@ -1,0 +1,33 @@
+{
+  "ticket": "NETALERTXN-17",
+  "beforeMetrics": {
+    "cam": {
+      "tx": 0,
+      "ty": 0,
+      "k": 1,
+      "minScale": 0.15,
+      "maxScale": 4
+    },
+    "transformAttr": "translate(0, 0) scale(1)"
+  },
+  "afterDragMetrics": {
+    "cam": {
+      "tx": -180,
+      "ty": 95,
+      "k": 1,
+      "minScale": 0.15,
+      "maxScale": 4
+    },
+    "transformAttr": "translate(-180, 95) scale(1)"
+  },
+  "afterWheelMetrics": {
+    "cam": {
+      "tx": -323.4599999999999,
+      "ty": 63.0078125,
+      "k": 1.18,
+      "minScale": 0.15,
+      "maxScale": 4
+    },
+    "transformAttr": "translate(-323, 63) scale(1.18)"
+  }
+}

@@ -13,9 +13,14 @@
 // Cache version stamp — injected by header.php from the app's .VERSION file.
 // Changes automatically on every release, busting stale localStorage caches.
 // Falls back to a build-time constant so local dev without PHP still works.
-const NAX_CACHE_VERSION = (typeof window.NAX_APP_VERSION !== 'undefined')
-  ? window.NAX_APP_VERSION
+const _naxGlobalScope = (typeof window !== 'undefined') ? window : globalThis;
+const NAX_CACHE_VERSION = (typeof _naxGlobalScope.NAX_APP_VERSION !== 'undefined')
+  ? _naxGlobalScope.NAX_APP_VERSION
   : 'dev';
+
+if (!(_naxGlobalScope.__naxMemoryCache instanceof Map)) {
+  _naxGlobalScope.__naxMemoryCache = new Map();
+}
 
 // -----------------------------------------------------------------------------
 // Central registry of all localStorage cache keys.
@@ -58,16 +63,35 @@ const CACHE_KEYS = {
 
 
 // -----------------------------------------------------------------------------
-// localStorage cache helpers
+// localStorage cache helpers (with QuotaExceededError fallback to in-memory Map)
 // -----------------------------------------------------------------------------
+function getMemoryCacheMap() {
+  const scope = (typeof window !== 'undefined') ? window : globalThis;
+  if (!(scope.__naxMemoryCache instanceof Map)) {
+    scope.__naxMemoryCache = new Map();
+  }
+  return scope.__naxMemoryCache;
+}
+
 function getCache(key)
 {
-  // check cache
-  cachedValue = localStorage.getItem(key)
+  const memCache = getMemoryCacheMap();
+  if (memCache.has(key)) {
+    const memVal = memCache.get(key);
+    return (memVal !== undefined && memVal !== null && memVal !== "") ? String(memVal) : "";
+  }
 
-  if(cachedValue)
-  {
-      return cachedValue;
+  let cachedValue = "";
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+      cachedValue = localStorage.getItem(key);
+    }
+  } catch (err) {
+    cachedValue = "";
+  }
+
+  if (cachedValue) {
+    return cachedValue;
   }
 
   return "";
@@ -76,7 +100,25 @@ function getCache(key)
 // -----------------------------------------------------------------------------
 function setCache(key, data)
 {
-  localStorage.setItem(key, data);
+  const memCache = getMemoryCacheMap();
+  const normalizedData = (data === undefined || data === null) ? "" : String(data);
+
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.setItem === 'function') {
+      localStorage.setItem(key, normalizedData);
+      if (memCache.has(key)) {
+        memCache.delete(key);
+      }
+      return true;
+    }
+    memCache.set(key, normalizedData);
+    return false;
+  } catch (err) {
+    // QuotaExceededError (e.g., 30,000-node topology JSON) or storage disabled:
+    // fall back to in-memory Map so callers never crash.
+    memCache.set(key, normalizedData);
+    return false;
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -153,7 +195,7 @@ function getAuthContext() {
 // -----------------------------------------------------------------------------
 function cacheApiConfig() {
   return new Promise((resolve, reject) => {
-    if (getCache(CACHE_KEYS.initFlag('cacheApiConfig')) === 'true') {
+    if (typeof $ === 'undefined' || typeof $.get !== 'function') {
       resolve();
       return;
     }
@@ -163,15 +205,23 @@ function cacheApiConfig() {
         if (res && res.api_token) {
           setCache(CACHE_KEYS.setting('API_TOKEN'),    res.api_token);
           setCache(CACHE_KEYS.setting('GRAPHQL_PORT'), String(res.graphql_port || 20212));
-          handleSuccess('cacheApiConfig');
+          if (typeof handleSuccess === 'function') {
+            handleSuccess('cacheApiConfig');
+          }
           resolve();
         } else {
           console.warn('[cacheApiConfig] Response missing api_token — will rely on cacheSettings fallback');
+          if (typeof handleSuccess === 'function') {
+            handleSuccess('cacheApiConfig');
+          }
           resolve(); // non-fatal: cacheSettings will still populate these
         }
       })
       .fail((err) => {
         console.warn('[cacheApiConfig] Failed to reach app_config.php:', err);
+        if (typeof handleSuccess === 'function') {
+          handleSuccess('cacheApiConfig');
+        }
         resolve(); // non-fatal fallback
       });
   });
@@ -610,3 +660,17 @@ function cacheDevices(forceRefresh = false)
 }
 
 var devicesListAll_JSON      = [];   // this will contain a list off all devices
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    NAX_CACHE_VERSION,
+    CACHE_KEYS,
+    getMemoryCacheMap,
+    getCache,
+    setCache,
+    parseDeviceCache,
+    getDevDataByMac,
+    getDevDataByGuid
+  };
+}
+

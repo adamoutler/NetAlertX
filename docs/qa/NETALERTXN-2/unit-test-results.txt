@@ -1,0 +1,54 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.7, pytest-9.1.1, pluggy-1.7.0 -- /home/adamoutler/.local/share/uv/tools/pytest/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/adamoutler/MeatloafBot/NetAlertX
+configfile: pyproject.toml
+plugins: anyio-4.15.1
+collecting ... collected 44 items
+
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_counts_and_determinism[1] PASSED [  2%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_counts_and_determinism[100] PASSED [  4%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_counts_and_determinism[1000] PASSED [  6%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_counts_and_determinism[30000] PASSED [  9%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_tiers_ports_ssids_vlans_statuses_and_icons PASSED [ 11%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_30000_speed_and_acyclic_connected_tree PASSED [ 13%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_counts[-5] PASSED [ 15%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_counts[-1] PASSED [ 18%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_counts[0] PASSED [ 20%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_counts[30001] PASSED [ 22%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_counts[999999] PASSED [ 25%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_counts[100] PASSED [ 27%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_counts[None] PASSED [ 29%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_counts[True] PASSED [ 31%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_counts[False] PASSED [ 34%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_seed[42] PASSED [ 36%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_seed[None] PASSED [ 38%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_seed[True] PASSED [ 40%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_seed[False] PASSED [ 43%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_rejects_invalid_seed[3.14] PASSED [ 45%]
+test/api_endpoints/test_network_topology_scale.py::test_clamp_synthetic_count_helper PASSED [ 47%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_devices_hostile_xss_payloads PASSED [ 50%]
+test/api_endpoints/test_network_topology_scale.py::test_generate_synthetic_topology_structure PASSED [ 52%]
+test/api_endpoints/test_network_topology_scale.py::test_api_network_topology_synthetic_and_live_db PASSED [ 54%]
+test/api_endpoints/test_network_topology_scale.py::test_api_network_topology_rejects_invalid_params_with_400[synthetic_count=-5] PASSED [ 56%]
+test/api_endpoints/test_network_topology_scale.py::test_api_network_topology_rejects_invalid_params_with_400[synthetic_count=0] PASSED [ 59%]
+test/api_endpoints/test_network_topology_scale.py::test_api_network_topology_rejects_invalid_params_with_400[synthetic_count=999999] PASSED [ 61%]
+test/api_endpoints/test_network_topology_scale.py::test_api_network_topology_rejects_invalid_params_with_400[synthetic_count=not_an_int] PASSED [ 63%]
+test/api_endpoints/test_network_topology_scale.py::test_api_network_topology_rejects_invalid_params_with_400[synthetic_count=] PASSED [ 65%]
+test/api_endpoints/test_network_topology_scale.py::test_api_network_topology_rejects_invalid_params_with_400[synthetic_count=10&seed=invalid_seed] PASSED [ 68%]
+test/api_endpoints/test_network_topology_scale.py::test_api_network_topology_rejects_invalid_params_with_400[synthetic_count=10&include_hostile=not_a_bool] PASSED [ 70%]
+test/api_endpoints/test_devices_endpoints.py::test_get_all_devices PASSED [ 72%]
+test/api_endpoints/test_devices_endpoints.py::test_delete_devices_with_macs PASSED [ 75%]
+test/api_endpoints/test_devices_endpoints.py::test_delete_all_empty_macs PASSED [ 77%]
+test/api_endpoints/test_devices_endpoints.py::test_delete_unknown_devices PASSED [ 79%]
+test/api_endpoints/test_devices_endpoints.py::test_export_devices_csv PASSED [ 81%]
+test/api_endpoints/test_devices_endpoints.py::test_export_devices_json PASSED [ 84%]
+test/api_endpoints/test_devices_endpoints.py::test_export_devices_invalid_format PASSED [ 86%]
+test/api_endpoints/test_devices_endpoints.py::test_export_import_cycle_base64 PASSED [ 88%]
+test/api_endpoints/test_devices_endpoints.py::test_devices_totals PASSED [ 90%]
+test/api_endpoints/test_devices_endpoints.py::test_devices_by_status PASSED [ 93%]
+test/api_endpoints/test_devices_endpoints.py::test_devices_by_status_pagination PASSED [ 95%]
+test/api_endpoints/test_devices_endpoints.py::test_get_all_devices_pagination PASSED [ 97%]
+test/api_endpoints/test_devices_endpoints.py::test_delete_test_devices PASSED [100%]
+
+============================== 44 passed in 1.13s ==============================
