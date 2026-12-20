@@ -4,21 +4,21 @@
     "svg": {
       "camBefore": {
         "tx": 16,
-        "ty": 258,
+        "ty": -305,
         "k": 0.28503937007874014,
         "minScale": 0.02,
         "maxScale": 4
       },
       "camAfterPinch": {
         "tx": -128,
-        "ty": 286,
+        "ty": -840,
         "k": 0.5700787401574803,
         "minScale": 0.02,
         "maxScale": 4
       },
       "camAfterPan": {
         "tx": -83,
-        "ty": 256,
+        "ty": -870,
         "k": 0.5700787401574803,
         "minScale": 0.02,
         "maxScale": 4
@@ -60,21 +60,21 @@
     "html": {
       "camBefore": {
         "tx": 16,
-        "ty": 249,
+        "ty": 23,
         "k": 0.45,
         "minScale": 0.015,
         "maxScale": 2.5
       },
       "camAfterPinch": {
         "tx": -128,
-        "ty": 268,
+        "ty": -184,
         "k": 0.9,
         "minScale": 0.015,
         "maxScale": 2.5
       },
       "camAfterPan": {
         "tx": -83,
-        "ty": 238,
+        "ty": -214,
         "k": 0.9,
         "minScale": 0.015,
         "maxScale": 2.5
@@ -87,23 +87,23 @@
     },
     "canvas": {
       "camBefore": {
-        "tx": 48,
-        "ty": 266,
-        "k": 0.2346456692913386,
+        "tx": 98,
+        "ty": 48,
+        "k": 0.15577557755775578,
         "minScale": 0.02,
         "maxScale": 4
       },
       "camAfterPinch": {
-        "tx": -64,
-        "ty": 302,
-        "k": 0.4692913385826772,
+        "tx": 36,
+        "ty": -134.00000000000006,
+        "k": 0.31155115511551157,
         "minScale": 0.02,
         "maxScale": 4
       },
       "camAfterPan": {
-        "tx": -19,
-        "ty": 272,
-        "k": 0.4692913385826772,
+        "tx": 81,
+        "ty": -164.00000000000006,
+        "k": 0.31155115511551157,
         "minScale": 0.02,
         "maxScale": 4
       },

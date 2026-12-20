@@ -43,7 +43,7 @@ describe('NETALERTXN-6: [Plugin 1A / Revised SVG Core] Pure SVG Card Geometry (1
   //    Port Numbers, WiFi/Ethernet <defs> Symbols, Link Dash Styles & VLAN/SSID
   // ---------------------------------------------------------------------------
   describe('Positive: Constant 190x42px Geometry, <defs> Symbols, Status Colors, Links & Labels', () => {
-    it('renders nodes with constant width="190", height="42", rx="8" regardless of whether leaf count is 1 or 500', () => {
+    it('renders nodes with constant width="190", height="28", rx="14" regardless of whether leaf count is 1 or 500', () => {
       // 1-leaf topology
       const oneLeafDevices = [
         { devMac: 'internet', devParentMAC: '', devName: 'Internet', devPresentLastScan: 1, devIsNetworkNodeDynamic: 1 },
@@ -58,12 +58,12 @@ describe('NETALERTXN-6: [Plugin 1A / Revised SVG Core] Pure SVG Card Geometry (1
       assert.equal(nodes1.length, 2);
       for (const nodeEl of nodes1) {
         assert.equal(nodeEl.getAttribute('width'), '190');
-        assert.equal(nodeEl.getAttribute('height'), '42');
+        assert.equal(nodeEl.getAttribute('height'), '28');
         const bgRect = nodeEl.querySelector('rect.nax-card-bg');
         assert.ok(bgRect);
         assert.equal(bgRect.getAttribute('width'), '190');
-        assert.equal(bgRect.getAttribute('height'), '42');
-        assert.equal(bgRect.getAttribute('rx'), '8');
+        assert.equal(bgRect.getAttribute('height'), '28');
+        assert.equal(bgRect.getAttribute('rx'), '14');
       }
 
       // 500-leaf topology (tested both with autoCluster=false and autoCluster=true)
@@ -93,12 +93,12 @@ describe('NETALERTXN-6: [Plugin 1A / Revised SVG Core] Pure SVG Card Geometry (1
 
       for (const nodeEl of nodes500) {
         assert.equal(nodeEl.getAttribute('width'), '190');
-        assert.equal(nodeEl.getAttribute('height'), '42');
+        assert.equal(nodeEl.getAttribute('height'), '28');
         const bgRect = nodeEl.querySelector('rect.nax-card-bg');
         assert.ok(bgRect);
         assert.equal(bgRect.getAttribute('width'), '190');
-        assert.equal(bgRect.getAttribute('height'), '42');
-        assert.equal(bgRect.getAttribute('rx'), '8');
+        assert.equal(bgRect.getAttribute('height'), '28');
+        assert.equal(bgRect.getAttribute('rx'), '14');
       }
     });
 
@@ -501,7 +501,7 @@ describe('NETALERTXN-6: [Plugin 1A / Revised SVG Core] Pure SVG Card Geometry (1
       assert.equal(Number.isFinite(cam.ty), true);
       assert.equal(cam.k, 1.0);
       assert.equal(cam.tx, Math.round((1200 - 190) * 0.5));
-      assert.equal(cam.ty, Math.round((700 - 42) * 0.5));
+      assert.equal(cam.ty, Math.round((700 - 28) * 0.5));
 
       const cameraGroup = svg.querySelector('g.nax-svg-camera');
       assert.equal(
