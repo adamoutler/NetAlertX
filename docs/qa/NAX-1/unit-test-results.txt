@@ -1,19 +1,19 @@
 ============================= test session starts ==============================
 platform linux -- Python 3.12.7, pytest-9.1.1, pluggy-1.7.0
-rootdir: /home/adamoutler/MeatloafBot/NetAlertX-nax-1
+rootdir: /home/adamoutler/MeatloafBot/NetAlertX-mcp-adapter
 configfile: pyproject.toml
 plugins: cov-7.1.0, anyio-4.15.1
-collected 15 items
+collected 19 items
 
-test/api_endpoints/test_mcp_helpers.py ...............                   [100%]
+test/api_endpoints/test_mcp_helpers.py ...................               [100%]
 
 ================================ tests coverage ================================
 _______________ coverage: platform linux, python 3.12.7-final-0 ________________
 
 Name                               Stmts   Miss  Cover   Missing
 ----------------------------------------------------------------
-server/api_server/mcp_helpers.py     241     10    96%   50, 71, 76, 134, 155, 183-184, 202-203, 296
+server/api_server/mcp_helpers.py     204      8    96%   62, 67, 121, 140, 189-190, 247, 251
 ----------------------------------------------------------------
-TOTAL                                241     10    96%
-Required test coverage of 95% reached. Total coverage: 95.85%
-============================== 15 passed in 0.14s ==============================
+TOTAL                                204      8    96%
+Required test coverage of 95% reached. Total coverage: 96.08%
+============================== 19 passed in 0.23s ==============================

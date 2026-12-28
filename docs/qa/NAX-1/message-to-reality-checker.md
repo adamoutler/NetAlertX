@@ -1,27 +1,30 @@
-# NAX-1 Reality Checker Proof Packet
+# NAX-1 Revision 2b - Reality-Checker Proof Packet
 
-## Ticket Summary
-**NAX-1:** `[MCP-01] Minimal MCP Helpers Module (mcp_helpers.py: Compact YAML, Device Resolver, & 2-Stage Purge Store)`
+All 5 findings from the clean-room reality-checker review (Grade B- / NEEDS_WORK) and pre-review catches have been fixed and verified in `server/api_server/mcp_helpers.py` (276 lines) and `test/api_endpoints/test_mcp_helpers.py`.
 
-## Requirement-to-File & Line Mapping
+## Requirement-to-File/Line Map (`server/api_server/mcp_helpers.py`)
 
-1. **100% Python Stdlib Implementation (`server/api_server/mcp_helpers.py`, lines 1-342, zero external dependencies)**
-   - Imports (`server/api_server/mcp_helpers.py:3-14`): strictly Python stdlib (`__future__`, `hashlib`, `hmac`, `html`, `ipaddress`, `json`, `re`, `secrets`, `threading`, `time`, `typing.Any`) plus lazy `from models.device_instance import DeviceInstance` (`lines 201-203`).
-   - `prune_empty(value: Any) -> Any` (`server/api_server/mcp_helpers.py:53-71`, with `_EMPTY_SENTINELS` at `line 16` and `_is_empty_val` at `lines 41-50`): Recursively strips `None`, `""`, `[]`, `{}`, `"dont_force"`, `"default"`, and `"(unknown)"` while preserving `0`, `0.0`, `False`, and `True`.
-   - `dump_compact_yaml(data: Any) -> str` (`server/api_server/mcp_helpers.py:137-142`, `_yaml_scalar` at `lines 74-84`, `_dump_node` at `lines 91-134`): Prunes empty sentinels, renders 2-space indented anchor-free YAML, emits inline flow arrays `[a, b]` (`<= 100` chars), emits 1-line inline YAML maps `- {mac: "aa:bb:cc:dd:ee:ff", ip: 192.168.1.5, status: online, name: Router}` for flat summary rows (`<= 6` scalar keys), emits literal block scalars (`|`) for multiline strings, and JSON-double-quotes strings containing `:` (YAML 1.1 MAC hex safety), special YAML characters, numeric-looking strings, leading/trailing whitespace, control characters, and YAML reserved words (`true`, `false`, `null`, `yes`, `no`, `on`, `off`, `~`).
-   - `clean_text(raw: Any, max_len: int = 500) -> str` (`server/api_server/mcp_helpers.py:145-163`, regexes at `lines 21-30`): Strips NetAlertX favorite badge HTML (`<span class="text-yellow">&#9733</span>&nbsp;`), unescapes HTML entities (up to 3 passes), strips ASCII control chars except `\n` and `\t` prior to tag/URI/handler stripping (preventing null-byte filter bypasses), removes `<script>`, `<style>`, and `<svg>` blocks plus remaining HTML/SVG tags, strips `javascript:`/`vbscript:`/`data:` URIs and `on*=` event handlers, normalizes spaces without clobbering `\t`, and truncates at `max_len`.
-   - `redact_secrets(text: str) -> str` (`server/api_server/mcp_helpers.py:166-175`, regexes at `lines 31-38`): Scrubs URL `user:pass@` userinfo, URL query credentials (`token=`, `api_token=`, `access_token=`, `password=`, `secret=`, `apikey=`, `key=`), `Bearer`/`Basic` values, and unquoted/quoted/JSON secret assignments (`*_PASS*`, `*_TOKEN*`, `*_SECRET*`, `*_KEY*`, `API_TOKEN`, `SHA256*`, `WEBHOOK_URL*`) to `<redacted>`.
-   - `resolve_device(target: str, device_repo: Any = None, allow_latest: bool = True) -> dict[str, Any]` (`server/api_server/mcp_helpers.py:196-276`, `_parse_ip` at `lines 178-184`, `_candidate_summary` at `lines 187-193`): Enforces strict 5-step precedence: (1) `"latest"` rejected fail-closed when `allow_latest=False`, (2) normalized MAC or `"internet"`, (3) canonical `ipaddress.ip_address` IPv4/IPv6 match (`devLastIP`, `devPrimaryIPv4`, `devPrimaryIPv6`) preferring `devPresentLastScan == 1` and failing closed with top-5 candidate list if `>1` online MACs share the IP, (4) case-insensitive exact `devName` / `devFQDN`, (5) unique case-insensitive substring on `devName` / `devFQDN` failing closed with top-5 candidates when `>1` match or `device_not_found` when `0`.
-   - `PendingPurgeStore(max_pending: int = 32, ttl_seconds: int = 120)` (`server/api_server/mcp_helpers.py:279-342`): Thread-safe (`threading.Lock`) bounded store with per-instance 32-byte random HMAC-SHA256 secret, oldest-entry eviction at `max_pending=32`, `issue()` challenge minting, and single-use `consume()` verification via `hmac.compare_digest` over `(request_id, action, target_key, session_key, confirm_phrase)`.
+1. **`prune_empty(value)` (lines 52-62, helper `_is_empty_val` lines 42-49):**
+   - Recursively strips empty/sentinel values (`""`, `"dont_force"`, `"default"`, `"(unknown)"`, `None`, `[]`, `{}`) while preserving `0`, `0.0`, `False`, and `True`.
+2. **`dump_compact_yaml(data)` (lines 124-129, helpers `_yaml_scalar` lines 65-75, `_is_flat_scalar` lines 78-79, `_emit_block_scalar` lines 82-87, `_dump_node` lines 90-121):**
+   - Control characters other than `\n` and `\t` (`_CTRL_RE`, line 29) fall back to `json.dumps(v, ensure_ascii=False)` single-line double-quoted YAML scalars.
+   - Clean multiline strings with leading spaces/tabs on the first non-empty line or leading `\n` emit `|2`; others emit `|`, preserving blank lines without trailing spaces.
+3. **`clean_text(raw, max_len=500)` (lines 132-143):**
+   - Unescapes HTML, strips favorite star badges, tags, `<script>`/`<style>`/`<svg>`, dangerous URIs, `on*=` handlers, control chars, normalizes whitespace, and truncates.
+4. **`redact_secrets(text)` (lines 152-159, `_AUTH_HDR_RE` line 33, `_ASSIGN_SECRET_RE` lines 34-39, `_redact_assign` lines 146-149):**
+   - `_AUTH_HDR_RE` redacts composite `Bearer` and `Basic` credentials containing `:`, `|`, or `@`.
+   - `_ASSIGN_SECRET_RE` uses `(?<![A-Za-z0-9_])` and `\b` boundaries so `BYPASS=0` is untouched, and redacts double-quoted (with spaces/commas), single-quoted, and unquoted secret values across env, INI/YAML, and JSON without consuming quotes, `&`, commas, or braces.
+5. **`resolve_device(target, device_repo=None, allow_latest=True)` (lines 183-227, helpers `_parse_ip` lines 162-166, `_candidate_summary` lines 169-170, `_hydrate_row` lines 173-176, `_ambiguous` lines 179-180):**
+   - Rejects sentinel targets (`(unknown)`, `dont_force`, `default`) fail-closed with `invalid_target` (lines 185-186).
+   - Uses `_hydrate_row(row, device_repo)` consistently across all 5 steps (`latest`, `mac`, `ip`, `name`, `substring`).
+   - Step 4 (`name`) prefers a single online (`devPresentLastScan == 1`) device when 1 online + offline rows share the exact name, failing closed with top-5 candidates otherwise.
+   - Step 5 (`substring`) ignores sentinel `devName` values (`_EMPTY_SENTINELS`).
+6. **`PendingPurgeStore` (lines 230-276: `__init__` lines 233-239, `_sign` lines 241-242, `issue` lines 244-260, `consume` lines 262-276):**
+   - `__init__` validates `max_pending >= 1` and `ttl_seconds >= 0` (rejecting booleans/invalid types with `ValueError`).
+   - `issue` and `consume` validate non-empty string parameters; `consume` returns `{"ok": False, "error": "invalid_input", ...}` on non-string/`None` inputs without raising `TypeError`.
+   - `consume` strips internal `"sig"` from the returned `entry` dict (line 276).
 
-2. **Unit Test Suite (`test/api_endpoints/test_mcp_helpers.py`, lines 1-248)**
-   - 15 test suites/methods (`TestPruneEmpty`, `TestDumpCompactYaml`, `TestCleanText`, `TestRedactSecrets`, `TestResolveDevice`, `TestPendingPurgeStore`) covering positive, negative/security, and boundary conditions (`95.85%` coverage, `0` failures, `0` warnings under `-W error`).
+## Verification Results
 
-## Forensic Verification Artifacts (`docs/qa/NAX-1/`)
-1. `docs/qa/NAX-1/git-diff.patch` - Commit-scoped unified diff of `server/api_server/mcp_helpers.py` and `test/api_endpoints/test_mcp_helpers.py`.
-2. `docs/qa/NAX-1/unit-test-results.txt` - Verbatim `pytest --cov=api_server.mcp_helpers --cov-report=term-missing --cov-fail-under=95 -W error` output (`15 passed`, `95.85%` coverage).
-3. `docs/qa/NAX-1/build-check.txt` - Verbatim `py_compile` and `flake8 --max-line-length=180` exit-0 check.
-4. `docs/qa/NAX-1/api-specialist-review.md` - Native `backend-architect` clean-room `APPROVED` review.
-5. `docs/qa/NAX-1/ui-specialist-review.md` - Literal `N/A - Non-UI Ticket`.
-6. `docs/qa/NAX-1/message-to-reality-checker.md` - This requirement-to-file/line traceability document.
-7. `docs/qa/NAX-1/changed-files-manifest.txt` - `sha256sum` manifest across touched files and QA proof packet passing `sha256sum -c`.
+- `docs/qa/NAX-1/unit-test-results.txt`: 19 passed in 0.23s, 96.08% coverage, 0 warnings under `-W error`.
+- `docs/qa/NAX-1/build-check.txt`: `py_compile` + `flake8 --max-line-length=180` exited 0 (`BUILD_CHECK_PASS`).

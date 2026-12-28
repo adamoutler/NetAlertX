@@ -30,10 +30,11 @@ _CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _HSPACE_RE = re.compile(r" {2,}")
 _URL_USERINFO_RE = re.compile(r"([a-z][a-z0-9+.-]*://[^/\s:@\"']+):[^/\s@\"']+@", re.IGNORECASE)
 _QUERY_CRED_RE = re.compile(r"([?&](?:api_token|access_token|token|password|secret|apikey|key)=)([^&\s\"'<>)\]]+)", re.IGNORECASE)
-_AUTH_HDR_RE = re.compile(r"\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]+)", re.IGNORECASE)
+_AUTH_HDR_RE = re.compile(r"\b(Bearer|Basic)\s+([^\s\"'<>)\],;]+)", re.IGNORECASE)
 _ASSIGN_SECRET_RE = re.compile(
-    r"""(["']?[A-Za-z0-9_]*(?:_PASS[A-Za-z0-9_]*|_TOKEN[A-Za-z0-9_]*|_SECRET[A-Za-z0-9_]*|_KEY[A-Za-z0-9_]*"""
-    r"""|API_TOKEN|SHA256[A-Za-z0-9_]*|WEBHOOK_URL[A-Za-z0-9_]*)["']?\s*[:=]\s*["']?)([^"'\s,}]+)""",
+    r"""(?<![A-Za-z0-9_])(["']?(?:[A-Za-z0-9_]*(?:_PASS|_TOKEN|_SECRET|_KEY|SHA256|WEBHOOK_URL)[A-Za-z0-9_]*"""
+    r"""|PASS(?:WORD|WD)?|TOKEN|SECRET|API_?KEY|AUTH_TOKEN|ACCESS_TOKEN|PRIVATE_KEY|CLIENT_SECRET|API_TOKEN)\b["']?\s*[:=]\s*)"""
+    r"""(?:"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'|[^"'\s,}&;\])]+)""",
     re.IGNORECASE,
 )
 
@@ -45,29 +46,19 @@ def _is_empty_val(val: Any) -> bool:
         return False
     if isinstance(val, str):
         return val in _EMPTY_SENTINELS
-    if isinstance(val, (list, tuple, dict)):
-        return len(val) == 0
-    return False
+    return isinstance(val, (list, tuple, dict)) and len(val) == 0
 
 
 def prune_empty(value: Any) -> Any:
     """Recursively strip empty/sentinel values while preserving 0, 0.0, False, and True."""
-    if isinstance(value, (bool, int, float)):
+    if isinstance(value, (bool, int, float)) or value is None:
         return value
-    if value is None:
-        return None
     if isinstance(value, str):
         return None if value in _EMPTY_SENTINELS else value
     if isinstance(value, dict):
-        out: dict[Any, Any] = {}
-        for k, v in value.items():
-            pv = prune_empty(v)
-            if not _is_empty_val(pv):
-                out[k] = pv
-        return out
+        return {k: pv for k, v in value.items() if not _is_empty_val(pv := prune_empty(v))}
     if isinstance(value, (list, tuple)):
-        items = [pv for item in value if not _is_empty_val(pv := prune_empty(item))]
-        return items
+        return [pv for item in value if not _is_empty_val(pv := prune_empty(item))]
     return value
 
 
@@ -88,28 +79,28 @@ def _is_flat_scalar(val: Any) -> bool:
     return val is None or isinstance(val, (bool, int, float)) or (isinstance(val, str) and "\n" not in val)
 
 
+def _emit_block_scalar(prefix: str, v: str, pad: str) -> list[str]:
+    if _CTRL_RE.search(v):
+        return [f"{pad}{prefix}{json.dumps(v, ensure_ascii=False)}"]
+    first_nonempty = next((ln for ln in v.split("\n") if ln), "")
+    ind = "|2" if (first_nonempty.startswith((" ", "\t")) or v.startswith("\n")) else "|"
+    return [f"{pad}{prefix}{ind}", *[("" if sub == "" else f"{pad}  {sub}") for sub in v.rstrip("\n").split("\n")]]
+
+
 def _dump_node(node: Any, indent: int) -> list[str]:
     pad = " " * indent
     if isinstance(node, dict):
         lines: list[str] = []
         for k, v in node.items():
-            key_s = _yaml_scalar(str(k))
+            ks = _yaml_scalar(str(k))
             if isinstance(v, str) and "\n" in v:
-                lines.append(f"{pad}{key_s}: |")
-                for sub in v.splitlines():
-                    lines.append(f"{pad}  {sub}")
-            elif isinstance(v, list) and v and all(_is_flat_scalar(x) for x in v):
-                inline = "[" + ", ".join(_yaml_scalar(x) for x in v) + "]"
-                if len(inline) <= 100:
-                    lines.append(f"{pad}{key_s}: {inline}")
-                else:
-                    lines.append(f"{pad}{key_s}:")
-                    lines.extend(_dump_node(v, indent + 2))
+                lines.extend(_emit_block_scalar(f"{ks}: ", v, pad))
+            elif isinstance(v, list) and v and all(_is_flat_scalar(x) for x in v) and len(inline := "[" + ", ".join(_yaml_scalar(x) for x in v) + "]") <= 100:
+                lines.append(f"{pad}{ks}: {inline}")
             elif isinstance(v, (dict, list)) and v:
-                lines.append(f"{pad}{key_s}:")
-                lines.extend(_dump_node(v, indent + 2))
+                lines.extend([f"{pad}{ks}:", *_dump_node(v, indent + 2)])
             else:
-                lines.append(f"{pad}{key_s}: {_yaml_scalar(v)}")
+                lines.append(f"{pad}{ks}: {_yaml_scalar(v)}")
         return lines
     if isinstance(node, list):
         lines = []
@@ -120,14 +111,10 @@ def _dump_node(node: Any, indent: int) -> list[str]:
                     lines.append(f"{pad}- {inline_map}")
                     continue
             if isinstance(item, str) and "\n" in item:
-                lines.append(f"{pad}- |")
-                for sub in item.splitlines():
-                    lines.append(f"{pad}  {sub}")
+                lines.extend(_emit_block_scalar("- ", item, pad))
             elif isinstance(item, (dict, list)) and item:
-                sub_lines = _dump_node(item, indent + 2)
-                first = sub_lines[0].lstrip()
-                lines.append(f"{pad}- {first}")
-                lines.extend(sub_lines[1:])
+                sub = _dump_node(item, indent + 2)
+                lines.extend([f"{pad}- {sub[0].lstrip()}", *sub[1:]])
             else:
                 lines.append(f"{pad}- {_yaml_scalar(item)}")
         return lines
@@ -146,197 +133,144 @@ def clean_text(raw: Any, max_len: int = 500) -> str:
     """Unescape HTML, strip badges/tags/scripts/URIs/handlers, normalize whitespace, and truncate."""
     if raw is None:
         return ""
-    s = raw if isinstance(raw, str) else str(raw)
-    s = _FAV_BADGE_RE.sub("", s)
+    s = _FAV_BADGE_RE.sub("", raw if isinstance(raw, str) else str(raw))
     for _ in range(3):
-        unescaped = html.unescape(s)
-        if unescaped == s:
+        if (unescaped := html.unescape(s)) == s:
             break
         s = unescaped
-    s = _CTRL_RE.sub("", s)
-    s = _SCRIPT_STYLE_RE.sub("", s)
-    s = _TAG_RE.sub("", s)
-    s = _URI_RE.sub("", s)
-    s = _EVENT_RE.sub("", s)
-    s = s.replace("\xa0", " ")
-    s = _HSPACE_RE.sub(" ", s).strip()
-    return s[:max_len]
+    for rx in (_CTRL_RE, _SCRIPT_STYLE_RE, _TAG_RE, _URI_RE, _EVENT_RE):
+        s = rx.sub("", s)
+    return _HSPACE_RE.sub(" ", s.replace("\xa0", " ")).strip()[:max_len]
+
+
+def _redact_assign(m: re.Match[str]) -> str:
+    head, val = m.group(1), m.group(0)[len(m.group(1)):]
+    q = val[0] if val[:1] in ('"', "'") else ""
+    return f"{head}{q}<redacted>{q}"
 
 
 def redact_secrets(text: str) -> str:
     """Scrub URL userinfo, query credentials, auth headers, and secret assignments."""
     if text is None:
         return ""
-    s = str(text)
-    s = _URL_USERINFO_RE.sub(r"\1:<redacted>@", s)
+    s = _URL_USERINFO_RE.sub(r"\1:<redacted>@", str(text))
     s = _QUERY_CRED_RE.sub(r"\1<redacted>", s)
     s = _AUTH_HDR_RE.sub(r"\1 <redacted>", s)
-    s = _ASSIGN_SECRET_RE.sub(r"\1<redacted>", s)
-    return s
+    return _ASSIGN_SECRET_RE.sub(_redact_assign, s)
 
 
 def _parse_ip(val: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    if not val:
-        return None
     try:
-        return ipaddress.ip_address(str(val).strip())
+        return ipaddress.ip_address(str(val).strip()) if val else None
     except ValueError:
         return None
 
 
 def _candidate_summary(row: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "mac": row.get("devMac", ""),
-        "name": clean_text(row.get("devName", ""), 80),
-        "ip": row.get("devLastIP", ""),
-        "online": int(row.get("devPresentLastScan") or 0) == 1,
-    }
+    return {"mac": row.get("devMac", ""), "name": clean_text(row.get("devName", ""), 80), "ip": row.get("devLastIP", ""), "online": int(row.get("devPresentLastScan") or 0) == 1}
+
+
+def _hydrate_row(row: dict[str, Any], device_repo: Any) -> dict[str, Any]:
+    mac = row.get("devMac")
+    full = device_repo.getDeviceData(mac) if mac and hasattr(device_repo, "getDeviceData") else None
+    return full if isinstance(full, dict) and full else row
+
+
+def _ambiguous(pool: list[dict[str, Any]], msg: str) -> dict[str, Any]:
+    return {"ok": False, "error": "ambiguous_target", "candidates": [_candidate_summary(r) for r in pool[:5]], "message": msg}
 
 
 def resolve_device(target: str, device_repo: Any = None, allow_latest: bool = True) -> dict[str, Any]:
     """Resolve a device by latest, MAC, IP, exact name/FQDN, or unique substring."""
-    if not isinstance(target, str) or not target.strip():
-        return {"ok": False, "error": "invalid_target", "message": "Target must be a non-empty string."}
+    if not isinstance(target, str) or not target.strip() or target.strip().lower() in {"(unknown)", "dont_force", "default"}:
+        return {"ok": False, "error": "invalid_target", "message": "Target must be a valid device identifier."}
     t = target.strip()
     if device_repo is None:
         from models.device_instance import DeviceInstance
         device_repo = DeviceInstance()
-
     if t.lower() == "latest":
         if not allow_latest:
             return {"ok": False, "error": "latest_not_allowed", "message": "'latest' is not allowed for this operation."}
         latest = device_repo.getLatest()
         row = latest[0] if isinstance(latest, list) and latest else (latest if isinstance(latest, dict) and latest else None)
-        if row:
-            return {"ok": True, "device": row, "matched_by": "latest"}
-        return {"ok": False, "error": "device_not_found", "message": "No latest device found."}
-
+        return (
+            {"ok": True, "device": _hydrate_row(row, device_repo), "matched_by": "latest"}
+            if row
+            else {"ok": False, "error": "device_not_found", "message": "No latest device found."}
+        )
     if _MAC_RE.match(t) or t.lower() == "internet":
         norm_mac = "internet" if t.lower() == "internet" else t.lower().replace("-", ":")
-        row = device_repo.getDeviceData(norm_mac) if hasattr(device_repo, "getDeviceData") else None
-        if not row and hasattr(device_repo, "getByMac"):
-            row = device_repo.getByMac(norm_mac)
-        if row:
-            return {"ok": True, "device": row, "matched_by": "mac"}
-        return {"ok": False, "error": "device_not_found", "message": f"Device '{norm_mac}' not found."}
-
+        row = (device_repo.getDeviceData(norm_mac) if hasattr(device_repo, "getDeviceData") else None) or (
+            device_repo.getByMac(norm_mac) if hasattr(device_repo, "getByMac") else None
+        )
+        return (
+            {"ok": True, "device": _hydrate_row(row, device_repo), "matched_by": "mac"}
+            if row
+            else {"ok": False, "error": "device_not_found", "message": f"Device '{norm_mac}' not found."}
+        )
     all_rows: list[dict[str, Any]] = device_repo.getAll() or []
-    try:
-        target_ip = ipaddress.ip_address(t)
-        ip_matches = [
-            r for r in all_rows
-            if target_ip in (_parse_ip(r.get("devLastIP")), _parse_ip(r.get("devPrimaryIPv4")), _parse_ip(r.get("devPrimaryIPv6")))
-        ]
-        online = [r for r in ip_matches if int(r.get("devPresentLastScan") or 0) == 1]
-        pool = online if online else ip_matches
+    if (tip := _parse_ip(t)) is not None:
+        ip_m = [r for r in all_rows if tip in (_parse_ip(r.get("devLastIP")), _parse_ip(r.get("devPrimaryIPv4")), _parse_ip(r.get("devPrimaryIPv6")))]
+        pool = [r for r in ip_m if int(r.get("devPresentLastScan") or 0) == 1] or ip_m
         if len(pool) == 1:
-            row = pool[0]
-            mac = row.get("devMac")
-            full = device_repo.getDeviceData(mac) if mac and hasattr(device_repo, "getDeviceData") else None
-            return {"ok": True, "device": full or row, "matched_by": "ip"}
-        if len(pool) > 1:
-            return {
-                "ok": False,
-                "error": "ambiguous_target",
-                "candidates": [_candidate_summary(r) for r in pool[:5]],
-                "message": f"Multiple devices match IP '{t}'.",
-            }
-        return {"ok": False, "error": "device_not_found", "message": f"No device found with IP '{t}'."}
-    except ValueError:
-        pass
-
+            return {"ok": True, "device": _hydrate_row(pool[0], device_repo), "matched_by": "ip"}
+        return _ambiguous(pool, f"Multiple devices match IP '{t}'.") if pool else {"ok": False, "error": "device_not_found", "message": f"No device found with IP '{t}'."}
     tl = t.lower()
-    exact = [
-        r for r in all_rows
-        if tl in ((r.get("devName") or "").strip().lower(), clean_text(r.get("devName") or "").lower(), (r.get("devFQDN") or "").strip().lower())
-    ]
-    if len(exact) == 1:
-        return {"ok": True, "device": exact[0], "matched_by": "name"}
-    if len(exact) > 1:
-        return {
-            "ok": False,
-            "error": "ambiguous_target",
-            "candidates": [_candidate_summary(r) for r in exact[:5]],
-            "message": f"Multiple devices match name '{t}'.",
-        }
-
-    sub = [
-        r for r in all_rows
-        if tl in clean_text(r.get("devName") or "").lower() or tl in (r.get("devFQDN") or "").strip().lower()
-    ]
+    exact = [r for r in all_rows if tl in ((r.get("devName") or "").strip().lower(), clean_text(r.get("devName") or "").lower(), (r.get("devFQDN") or "").strip().lower())]
+    if exact:
+        on = [r for r in exact if int(r.get("devPresentLastScan") or 0) == 1]
+        pool = on if len(on) == 1 else exact
+        return {"ok": True, "device": _hydrate_row(pool[0], device_repo), "matched_by": "name"} if len(pool) == 1 else _ambiguous(pool, f"Multiple devices match name '{t}'.")
+    sub = [r for r in all_rows if ((cn := clean_text(r.get("devName") or "").lower()) not in _EMPTY_SENTINELS and tl in cn) or tl in (r.get("devFQDN") or "").strip().lower()]
     if len(sub) == 1:
-        return {"ok": True, "device": sub[0], "matched_by": "substring"}
-    if len(sub) > 1:
-        return {
-            "ok": False,
-            "error": "ambiguous_target",
-            "candidates": [_candidate_summary(r) for r in sub[:5]],
-            "message": f"Multiple devices partially match '{t}'.",
-        }
-    return {"ok": False, "error": "device_not_found", "message": f"No device found matching '{t}'."}
+        return {"ok": True, "device": _hydrate_row(sub[0], device_repo), "matched_by": "substring"}
+    return _ambiguous(sub, f"Multiple devices partially match '{t}'.") if sub else {"ok": False, "error": "device_not_found", "message": f"No device found matching '{t}'."}
 
 
 class PendingPurgeStore:
     """Thread-safe bounded confirmation store with HMAC-SHA256 binding and TTL."""
 
     def __init__(self, max_pending: int = 32, ttl_seconds: int = 120) -> None:
-        self._max_pending = max_pending
-        self._ttl_seconds = ttl_seconds
-        self._secret = secrets.token_bytes(32)
-        self._lock = threading.Lock()
-        self._entries: dict[str, dict[str, Any]] = {}
+        if not isinstance(max_pending, int) or isinstance(max_pending, bool) or max_pending < 1:
+            raise ValueError("max_pending must be >= 1")
+        if not isinstance(ttl_seconds, (int, float)) or isinstance(ttl_seconds, bool) or ttl_seconds < 0:
+            raise ValueError("ttl_seconds must be >= 0")
+        self._max_pending, self._ttl_seconds = max_pending, ttl_seconds
+        self._secret, self._lock, self._entries = secrets.token_bytes(32), threading.Lock(), {}
 
     def _sign(self, request_id: str, action: str, target_key: str, session_key: str, confirm_phrase: str) -> str:
-        msg = "\x00".join((request_id, action, target_key, session_key, confirm_phrase)).encode("utf-8")
-        return hmac.new(self._secret, msg, hashlib.sha256).hexdigest()
-
-    def _prune_expired(self, now: float) -> None:
-        expired = [k for k, v in self._entries.items() if (now - v["created_at"]) > self._ttl_seconds]
-        for k in expired:
-            del self._entries[k]
+        return hmac.new(self._secret, "\x00".join((request_id, action, target_key, session_key, confirm_phrase)).encode("utf-8"), hashlib.sha256).hexdigest()
 
     def issue(self, action: str, target_key: str, session_key: str, summary: str = "") -> dict[str, Any]:
         """Issue a bounded, HMAC-bound purge confirmation challenge."""
+        if not all(isinstance(x, str) and bool(x.strip()) for x in (action, target_key, session_key)):
+            raise ValueError("action, target_key, and session_key must be non-empty strings")
         now = time.monotonic()
         with self._lock:
-            self._prune_expired(now)
+            for k in [k for k, v in self._entries.items() if (now - v["created_at"]) > self._ttl_seconds]:
+                del self._entries[k]
             if len(self._entries) >= self._max_pending:
-                oldest = next(iter(self._entries))
-                del self._entries[oldest]
-            request_id = secrets.token_hex(8)
-            confirm_phrase = f"PURGE {action} {target_key}"
-            sig = self._sign(request_id, action, target_key, session_key, confirm_phrase)
-            self._entries[request_id] = {
-                "request_id": request_id,
-                "action": action,
-                "target_key": target_key,
-                "session_key": session_key,
-                "confirm_phrase": confirm_phrase,
-                "summary": summary,
-                "created_at": now,
-                "sig": sig,
+                del self._entries[next(iter(self._entries))]
+            rid, phrase = secrets.token_hex(8), f"PURGE {action} {target_key}"
+            self._entries[rid] = {
+                "request_id": rid, "action": action, "target_key": target_key, "session_key": session_key,
+                "confirm_phrase": phrase, "summary": summary, "created_at": now,
+                "sig": self._sign(rid, action, target_key, session_key, phrase),
             }
-        return {
-            "request_id": request_id,
-            "confirm_phrase": confirm_phrase,
-            "expires_in_seconds": self._ttl_seconds,
-            "action": action,
-            "target": target_key,
-            "summary": summary,
-        }
+        return {"request_id": rid, "confirm_phrase": phrase, "expires_in_seconds": self._ttl_seconds, "action": action, "target": target_key, "summary": summary}
 
     def consume(self, request_id: str, confirm_phrase: str, action: str, target_key: str, session_key: str) -> dict[str, Any]:
         """Verify HMAC, TTL, and 5-field binding, then pop entry to prevent replay."""
+        if not all(isinstance(x, str) and bool(x.strip()) for x in (request_id, confirm_phrase, action, target_key, session_key)):
+            return {"ok": False, "error": "invalid_input", "message": "All confirmation parameters must be non-empty strings."}
         now = time.monotonic()
         with self._lock:
-            entry = self._entries.get(request_id)
-            if entry is None:
+            if (entry := self._entries.get(request_id)) is None:
                 return {"ok": False, "error": "not_found", "message": "Unknown or already consumed request_id."}
             if (now - entry["created_at"]) > self._ttl_seconds:
                 del self._entries[request_id]
                 return {"ok": False, "error": "expired", "message": "Purge confirmation expired."}
-            expected_sig = self._sign(request_id, action, target_key, session_key, confirm_phrase)
-            if not hmac.compare_digest(entry["sig"], expected_sig):
+            if not hmac.compare_digest(entry["sig"], self._sign(request_id, action, target_key, session_key, confirm_phrase)):
                 return {"ok": False, "error": "mismatch", "message": "Confirmation details do not match."}
             del self._entries[request_id]
-            return {"ok": True, "entry": entry}
+            return {"ok": True, "entry": {k: v for k, v in entry.items() if k != "sig"}}

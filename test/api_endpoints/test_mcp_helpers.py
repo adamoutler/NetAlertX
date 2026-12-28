@@ -6,6 +6,8 @@ import threading
 import time
 from unittest.mock import MagicMock
 
+import pytest
+
 from api_server.mcp_helpers import (
     PendingPurgeStore,
     clean_text,
@@ -102,6 +104,19 @@ class TestDumpCompactYaml:
         assert "  - |\n    line1\n    line2" in out
         assert "- k1: v1" in out
 
+    def test_multiline_indented_blank_lines_and_control_chars(self):
+        out = dump_compact_yaml({
+            "indented": "  indented\nnormal",
+            "blank_mid": "a\n\nb",
+            "ctrl": "a\r\nb\x00c",
+            "items": ["  lead\nline2", "x\r\ny"],
+        })
+        assert "indented: |2\n    indented\n  normal" in out
+        assert "blank_mid: |\n  a\n\n  b" in out
+        assert 'ctrl: "a\\r\\nb\\u0000c"' in out
+        assert "  - |2\n      lead\n    line2" in out
+        assert '  - "x\\r\\ny"' in out
+
 
 class TestCleanText:
     def test_strips_html_scripts_uris_and_truncates(self):
@@ -139,6 +154,21 @@ class TestRedactSecrets:
 
         mqtt = f"mqtt://user:{pw}@broker.lan:1883"
         assert redact_secrets(mqtt) == "mqtt://user:<redacted>@broker.lan:1883"
+
+    def test_redacts_bare_keys_json_and_composite_bearer(self):
+        sec = "sec" + "ret123"
+        comp = "nax:" + "composite_" + sec + "|123"
+        assert redact_secrets(f"PASSWORD={sec} PASS={sec} TOKEN={sec} SECRET={sec}") == (
+            "PASSWORD=<redacted> PASS=<redacted> TOKEN=<redacted> SECRET=<redacted>"
+        )
+        assert redact_secrets(f'{{"password": "{sec}", "token": "{sec}"}}') == (
+            '{"password": "<redacted>", "token": "<redacted>"}'
+        )
+        assert redact_secrets(f"Authorization: Bearer {comp}") == "Authorization: Bearer <redacted>"
+        assert redact_secrets(f"Authorization: Basic {comp}") == "Authorization: Basic <redacted>"
+        assert redact_secrets(f'{{"password": "{sec} with spaces, ok"}}') == '{"password": "<redacted>"}'
+        assert redact_secrets(f"SMTP_PASS='{sec} two words'") == "SMTP_PASS='<redacted>'"
+        assert redact_secrets("BYPASS=0") == "BYPASS=0"
 
 
 class TestResolveDevice:
@@ -203,6 +233,33 @@ class TestResolveDevice:
         cam_amb = resolve_device("Cam", repo)
         assert cam_amb["error"] == "ambiguous_target" and len(cam_amb["candidates"]) == 5
 
+    def test_sentinel_guard_hydration_all_steps_and_name_online_tie(self):
+        repo = MagicMock()
+        rows = [
+            {"devMac": "aa:11:22:33:44:01", "devName": "Router", "devLastIP": "192.168.1.1", "devPresentLastScan": 1},
+            {"devMac": "aa:11:22:33:44:02", "devName": "Printer", "devLastIP": "192.168.1.2", "devPresentLastScan": 1},
+            {"devMac": "aa:11:22:33:44:03", "devName": "Printer", "devLastIP": "192.168.1.3", "devPresentLastScan": 0},
+            {"devMac": "aa:11:22:33:44:04", "devName": "(unknown)", "devFQDN": "unk.lan", "devLastIP": "192.168.1.4", "devPresentLastScan": 1},
+        ]
+        repo.getAll.return_value = rows
+        repo.getLatest.return_value = rows[0]
+        repo.getDeviceData.side_effect = lambda m: {**next(r for r in rows if r["devMac"] == m), "hydrated": True}
+        repo.getByMac.return_value = None
+
+        assert resolve_device("(unknown)", repo)["error"] == "invalid_target"
+        assert resolve_device("dont_force", repo)["error"] == "invalid_target"
+        assert resolve_device("default", repo)["error"] == "invalid_target"
+
+        assert resolve_device("latest", repo)["device"]["hydrated"] is True
+        assert resolve_device("aa:11:22:33:44:01", repo)["device"]["hydrated"] is True
+        assert resolve_device("192.168.1.1", repo)["device"]["hydrated"] is True
+        prn = resolve_device("Printer", repo)
+        assert prn["ok"] is True and prn["matched_by"] == "name" and prn["device"]["devMac"] == "aa:11:22:33:44:02"
+        assert prn["device"]["hydrated"] is True
+        sub = resolve_device("unk", repo)
+        assert sub["ok"] is True and sub["matched_by"] == "substring" and sub["device"]["hydrated"] is True
+        assert resolve_device("unknown", repo)["error"] == "device_not_found"
+
 
 class TestPendingPurgeStore:
     def test_issue_consume_and_replay_protection(self):
@@ -246,3 +303,15 @@ class TestPendingPurgeStore:
         for t in threads:
             t.join()
         assert all(results) and len(results) == 10
+
+    def test_bounds_non_string_safety_and_sig_stripped(self):
+        with pytest.raises(ValueError):
+            PendingPurgeStore(max_pending=0)
+        with pytest.raises(ValueError):
+            PendingPurgeStore(ttl_seconds=-1)
+        store = PendingPurgeStore(max_pending=4, ttl_seconds=60)
+        c1 = store.issue("delete", "m1", "s1")
+        assert store.consume(None, c1["confirm_phrase"], "delete", "m1", "s1")["error"] == "invalid_input"
+        assert store.consume(c1["request_id"], 123, "delete", "m1", "s1")["error"] == "invalid_input"
+        ok = store.consume(c1["request_id"], c1["confirm_phrase"], "delete", "m1", "s1")
+        assert ok["ok"] is True and "sig" not in ok["entry"]
