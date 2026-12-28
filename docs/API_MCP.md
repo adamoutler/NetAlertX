@@ -42,7 +42,7 @@ All tools return Compact YAML payloads and support `MCP_DISABLED_TOOLS` filterin
 
 ### 2-Stage `purge_records` Safety
 
-`purge_records` requires a 2-step confirmation scoped to the caller's session key (`sess:<Mcp-Session-Id>` for stateful clients, or `auth:<sha256_prefix>` for stateless Bearer clients). A confirmation token issued to one session cannot be redeemed by another.
+`purge_records` requires a 2-step confirmation scoped to the caller's session key (`sess:<Mcp-Session-Id>` for stateful clients, or `auth:<sha256_prefix>` for stateless Bearer clients). Stateful `Mcp-Session-Id` sessions provide full per-client token isolation even when multiple clients share the same `API_TOKEN`, while stateless callers sharing one `API_TOKEN` share its `auth:<sha256_prefix>` scope.
 
 ## MCP Resources & Prompts
 

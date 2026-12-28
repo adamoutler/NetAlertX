@@ -1,5 +1,5 @@
 diff --git a/docs/API_MCP.md b/docs/API_MCP.md
-index e87b3eff5..b4c8c783d 100644
+index e87b3eff5..4e2e8d769 100644
 --- a/docs/API_MCP.md
 +++ b/docs/API_MCP.md
 @@ -1,517 +1,71 @@
@@ -377,7 +377,7 @@ index e87b3eff5..b4c8c783d 100644
 -  }
 -}
 -```
-+`purge_records` requires a 2-step confirmation scoped to the caller's session key (`sess:<Mcp-Session-Id>` for stateful clients, or `auth:<sha256_prefix>` for stateless Bearer clients). A confirmation token issued to one session cannot be redeemed by another.
++`purge_records` requires a 2-step confirmation scoped to the caller's session key (`sess:<Mcp-Session-Id>` for stateful clients, or `auth:<sha256_prefix>` for stateless Bearer clients). Stateful `Mcp-Session-Id` sessions provide full per-client token isolation even when multiple clients share the same `API_TOKEN`, while stateless callers sharing one `API_TOKEN` share its `auth:<sha256_prefix>` scope.
  
 -### Cursor / Windsurf (`mcpServers`)
 +## MCP Resources & Prompts
@@ -658,7 +658,7 @@ index 39709ca47..4bf586fc3 100644
 +- [LOGGING.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/LOGGING.md): Log files, levels, and locations.
 +- [FIX_OFFLINE_DETECTION.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/FIX_OFFLINE_DETECTION.md): Resolving false offline device alerts.
 diff --git a/server/api_server/mcp_endpoint.py b/server/api_server/mcp_endpoint.py
-index 6d4c5236d..ddfc038a7 100644
+index 6d4c5236d..42cffcc73 100644
 --- a/server/api_server/mcp_endpoint.py
 +++ b/server/api_server/mcp_endpoint.py
 @@ -23,6 +23,8 @@ Architecture:
@@ -692,13 +692,32 @@ index 6d4c5236d..ddfc038a7 100644
  
  # =============================================================================
  # CONSTANTS & CONFIGURATION
-@@ -755,6 +760,99 @@ def process_mcp_request(
+@@ -101,6 +106,7 @@ def _release_sse_stream_slot() -> None:
+         if _active_sse_streams > 0:
+             _active_sse_streams -= 1
+ 
++
+ # Background cleanup thread
+ _cleanup_thread: Optional[threading.Thread] = None
+ _cleanup_stop_event = threading.Event()
+@@ -307,9 +313,7 @@ def _get_allowed_mcp_origins() -> set:
+     configured = {
+         origin.strip().rstrip("/")
+         for origin in raw_origins.split(",")
+-        if origin.strip()
+-        and origin.strip() != "*"
+-        and (origin.strip().startswith("http://") or origin.strip().startswith("https://"))
++        if origin.strip() and origin.strip() != "*" and (origin.strip().startswith("http://") or origin.strip().startswith("https://"))
+     }
+     if configured:
+         return configured
+@@ -755,6 +759,99 @@ def process_mcp_request(
      return response
  
  
 +_SAFE_HOSTNAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,253}[A-Za-z0-9])?\Z")
 +_SAFE_IPV6_HOST_RE = re.compile(r"^\[([A-Fa-f0-9:]+)\](?::(\d{1,5}))?\Z")
-+_SAFE_PREFIX_RE = re.compile(r"/[A-Za-z0-9._/-]{1,64}")
++_SAFE_PREFIX_RE = re.compile(r"^/[A-Za-z0-9._/-]{1,64}\Z")
 +
 +
 +def _get_safe_graphql_port() -> int:
@@ -775,14 +794,14 @@ index 6d4c5236d..ddfc038a7 100644
 +    )
 +    raw_prefix = (request.headers.get("X-Forwarded-Prefix") or "").split(",")[0].strip()
 +    stripped_prefix = raw_prefix.rstrip("/")
-+    if (
-+        trusted_proxy
-+        and bool(_SAFE_PREFIX_RE.fullmatch(raw_prefix))
-+        and "//" not in raw_prefix
-+        and ".." not in raw_prefix
-+        and stripped_prefix != ""
-+        and all(seg and seg not in {".", ".."} for seg in stripped_prefix.split("/")[1:])
-+    ):
++    if all((
++        trusted_proxy,
++        bool(_SAFE_PREFIX_RE.fullmatch(raw_prefix)),
++        "//" not in raw_prefix,
++        ".." not in raw_prefix,
++        stripped_prefix != "",
++        all(seg and seg not in {".", ".."} for seg in stripped_prefix.split("/")[1:]),
++    )):
 +        prefix = stripped_prefix
 +    else:
 +        prefix = ""
@@ -792,7 +811,7 @@ index 6d4c5236d..ddfc038a7 100644
  def _dispatch_mcp_method(
      method: str,
      msg_id: Any,
-@@ -781,6 +879,8 @@ def _dispatch_mcp_method(
+@@ -781,6 +878,8 @@ def _dispatch_mcp_method(
          if session_id:
              mark_session_initialized(session_id, protocol_version=negotiated_version)
  
@@ -801,7 +820,7 @@ index 6d4c5236d..ddfc038a7 100644
          return {
              "jsonrpc": "2.0",
              "id": msg_id,
-@@ -794,7 +894,12 @@ def _dispatch_mcp_method(
+@@ -794,7 +893,12 @@ def _dispatch_mcp_method(
                  "serverInfo": {
                      "name": MCP_SERVER_NAME,
                      "version": MCP_SERVER_VERSION
@@ -815,7 +834,7 @@ index 6d4c5236d..ddfc038a7 100644
              }
          }
  
-@@ -812,9 +917,7 @@ def _dispatch_mcp_method(
+@@ -812,9 +916,7 @@ def _dispatch_mcp_method(
      # tools/list - List available tools
      # -------------------------------------------------------------------------
      if method == "tools/list":
@@ -826,7 +845,7 @@ index 6d4c5236d..ddfc038a7 100644
  
          return {
              "jsonrpc": "2.0",
-@@ -829,21 +932,32 @@ def _dispatch_mcp_method(
+@@ -829,21 +931,32 @@ def _dispatch_mcp_method(
      # -------------------------------------------------------------------------
      if method == "tools/call":
          tool_name = params.get("name")
@@ -866,7 +885,7 @@ index 6d4c5236d..ddfc038a7 100644
          return {
              "jsonrpc": "2.0",
              "id": msg_id,
-@@ -868,8 +982,8 @@ def _dispatch_mcp_method(
+@@ -868,8 +981,8 @@ def _dispatch_mcp_method(
      # -------------------------------------------------------------------------
      if method == "resources/read":
          uri = params.get("uri")
@@ -877,7 +896,7 @@ index 6d4c5236d..ddfc038a7 100644
  
          content = _read_resource(uri)
          return {
-@@ -898,10 +1012,13 @@ def _dispatch_mcp_method(
+@@ -898,10 +1011,13 @@ def _dispatch_mcp_method(
      # -------------------------------------------------------------------------
      if method == "prompts/get":
          prompt_name = params.get("name")
@@ -894,7 +913,7 @@ index 6d4c5236d..ddfc038a7 100644
  
          prompt_result = _get_prompt(prompt_name, prompt_args)
          return {
-@@ -925,8 +1042,6 @@ def _dispatch_mcp_method(
+@@ -925,8 +1041,6 @@ def _dispatch_mcp_method(
      # -------------------------------------------------------------------------
      return _error_response(msg_id, -32601, f"Method '{method}' not found")
  
@@ -903,7 +922,7 @@ index 6d4c5236d..ddfc038a7 100644
  
  def _error_response(msg_id: Any, code: int, message: str) -> Dict[str, Any]:
      """Create a JSON-RPC error response."""
-@@ -1067,7 +1182,10 @@ def get_log_dir() -> str:
+@@ -1067,7 +1181,10 @@ def get_log_dir() -> str:
      log_dir = os.getenv("NETALERTX_LOG")
      if not log_dir:
          # Fallback to setting value if environment variable is not set
@@ -915,7 +934,7 @@ index 6d4c5236d..ddfc038a7 100644
  
      if not log_dir:
          # If still not set, we return an empty string to indicate missing config
-@@ -1077,15 +1195,15 @@ def get_log_dir() -> str:
+@@ -1077,15 +1194,15 @@ def get_log_dir() -> str:
  
  
  def _list_resources() -> List[Dict[str, Any]]:
@@ -937,7 +956,7 @@ index 6d4c5236d..ddfc038a7 100644
      })
  
      log_dir = get_log_dir()
-@@ -1132,14 +1250,21 @@ def _list_resources() -> List[Dict[str, Any]]:
+@@ -1132,14 +1249,21 @@ def _list_resources() -> List[Dict[str, Any]]:
  def _read_resource(uri: str) -> List[Dict[str, Any]]:
      """Read a resource by URI."""
  
@@ -965,7 +984,7 @@ index 6d4c5236d..ddfc038a7 100644
          }]
  
      log_dir = get_log_dir()
-@@ -1154,10 +1279,10 @@ def _read_resource(uri: str) -> List[Dict[str, Any]]:
+@@ -1154,10 +1278,10 @@ def _read_resource(uri: str) -> List[Dict[str, Any]]:
          real_log_dir = os.path.realpath(log_dir)
          real_path = os.path.realpath(file_path)
  
@@ -978,7 +997,7 @@ index 6d4c5236d..ddfc038a7 100644
              try:
                  # Stream the file and retain only the last 500 lines
                  with open(real_path, "r", encoding="utf-8", errors="replace") as f:
-@@ -1166,7 +1291,7 @@ def _read_resource(uri: str) -> List[Dict[str, Any]]:
+@@ -1166,7 +1290,7 @@ def _read_resource(uri: str) -> List[Dict[str, Any]]:
                  return [{
                      "uri": uri,
                      "mimeType": "text/plain",
@@ -987,7 +1006,7 @@ index 6d4c5236d..ddfc038a7 100644
                  }]
  
              except Exception as e:
-@@ -1230,9 +1355,9 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+@@ -1230,9 +1354,9 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
                          "type": "text",
                          "text": (
                              "Please analyze the network health by:\n"
@@ -1000,7 +1019,7 @@ index 6d4c5236d..ddfc038a7 100644
                              "Summarize findings and highlight any concerns."
                          )
                      }
-@@ -1251,9 +1376,9 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+@@ -1251,9 +1375,9 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
                          "type": "text",
                          "text": (
                              f"Please investigate the device '{device_id}' by:\n"
@@ -1013,7 +1032,7 @@ index 6d4c5236d..ddfc038a7 100644
                              "Provide a summary of the device's status and any notable findings."
                          )
                      }
-@@ -1272,9 +1397,9 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+@@ -1272,9 +1396,9 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
                          "type": "text",
                          "text": (
                              f"Please help troubleshoot connectivity to '{target_ip}' by:\n"
@@ -1026,31 +1045,73 @@ index 6d4c5236d..ddfc038a7 100644
                              "Provide analysis of the network path and potential issues."
                          )
                      }
+@@ -1413,13 +1537,11 @@ def _validate_initialize_params(params: Any) -> Optional[str]:
+     if not isinstance(params.get("capabilities"), dict):
+         return "Invalid params: capabilities must be an object"
+     client_info = params.get("clientInfo")
+-    if (
+-        not isinstance(client_info, dict)
+-        or not isinstance(client_info.get("name"), str)
+-        or not client_info["name"].strip()
+-        or not isinstance(client_info.get("version"), str)
+-        or not client_info["version"].strip()
+-    ):
++    if not isinstance(client_info, dict):
++        return "Invalid params: clientInfo must be an object with non-empty string name and version"
++    if not isinstance(client_info.get("name"), str) or not client_info["name"].strip():
++        return "Invalid params: clientInfo must be an object with non-empty string name and version"
++    if not isinstance(client_info.get("version"), str) or not client_info["version"].strip():
+         return "Invalid params: clientInfo must be an object with non-empty string name and version"
+     return None
+ 
+@@ -1734,11 +1856,7 @@ def mcp_streamable_http():
+             return jsonify(_error_response(None, -32600, f"Invalid batch size (must be 1..{MAX_BATCH_SIZE})")), 400, base_headers
+ 
+         for item in data:
+-            if (
+-                _is_valid_jsonrpc_envelope(item)
+-                and "id" in item
+-                and item.get("method") == "initialize"
+-            ):
++            if _is_valid_jsonrpc_envelope(item) and "id" in item and item.get("method") == "initialize":
+                 return jsonify(_error_response(item.get("id"), -32600, "initialize cannot be sent in a batch")), 400, base_headers
+ 
+         if all(_is_jsonrpc_response_object(item) for item in data):
 diff --git a/test/api_endpoints/test_mcp_endpoint.py b/test/api_endpoints/test_mcp_endpoint.py
-index baf22f805..0d58b574e 100644
+index baf22f805..a33588c89 100644
 --- a/test/api_endpoints/test_mcp_endpoint.py
 +++ b/test/api_endpoints/test_mcp_endpoint.py
-@@ -1,4 +1,5 @@
+@@ -1,6 +1,8 @@
  import io
 +import os
  import json
  import threading
++import warnings
  from unittest.mock import patch
-@@ -13,6 +14,13 @@ from api_server.api_server_start import app
+ from urllib.parse import urlparse
+ 
+@@ -9,9 +11,19 @@ from werkzeug.test import EnvironBuilder
+ from werkzeug.wrappers import Request
+ 
+ from api_server import mcp_endpoint
+-from api_server.api_server_start import app
  from helper import get_setting_value
  
- 
++with warnings.catch_warnings():
++    warnings.filterwarnings("ignore", category=DeprecationWarning, module=r"ldap3\..*")
++    from api_server.api_server_start import app
++
++
 +@pytest.fixture(scope="session", autouse=True)
 +def _sanitize_nax_env():
 +    """Ensure NETALERTX_CONFIG and NETALERTX_API do not override NETALERTX_DATA in tests."""
 +    os.environ.pop("NETALERTX_CONFIG", None)
 +    os.environ.pop("NETALERTX_API", None)
 +
-+
+ 
  @pytest.fixture(scope="module")
  def api_token():
-     """Provide a synthetic API_TOKEN scoped to this module so tests never rely on installed config."""
-@@ -251,27 +259,27 @@ def test_mcp_streamable_http_stateless_methods(client, api_token, method):
+@@ -251,27 +263,27 @@ def test_mcp_streamable_http_stateless_methods(client, api_token, method):
          assert isinstance(result.get(list_key), list)
  
  
@@ -1098,7 +1159,7 @@ index baf22f805..0d58b574e 100644
      body = resp.get_json()
      assert body["result"] == expected_result
  
-@@ -544,18 +552,18 @@ def test_mcp_prompts_and_resources_handlers(client, api_token, tmp_path):
+@@ -544,18 +556,18 @@ def test_mcp_prompts_and_resources_handlers(client, api_token, tmp_path):
              headers=auth_headers(api_token)
          )
          uris = [item["uri"] for item in res_list.get_json()["result"]["resources"]]
@@ -1123,7 +1184,7 @@ index baf22f805..0d58b574e 100644
  
          # Read app.log resource
          read_log = client.post(
-@@ -619,26 +627,15 @@ def test_mcp_execute_tool_http_methods_and_errors(mock_requests, client, api_tok
+@@ -619,26 +631,15 @@ def test_mcp_execute_tool_http_methods_and_errors(mock_requests, client, api_tok
          "operation_id": "update_device",
          "request_model": None,
      }
@@ -1154,7 +1215,7 @@ index baf22f805..0d58b574e 100644
          assert "mac" not in call_json
  
      # Missing tool name & unknown tool
-@@ -1462,27 +1459,25 @@ def test_mcp_round13_regression_guards(client, api_token):
+@@ -1462,27 +1463,25 @@ def test_mcp_round13_regression_guards(client, api_token):
      assert by_id[1] == {"jsonrpc": "2.0", "id": 1, "result": {}}
  
      # 3. ID-less tools/call is rejected with 400 before dispatching the tool; id=0 is preserved
@@ -1187,7 +1248,7 @@ index baf22f805..0d58b574e 100644
  
      # 4. Terminated session returns 404 before rejecting malformed single-message envelope; live session returns 400
      init_r = client.post(
-@@ -1522,33 +1517,23 @@ def test_mcp_round14_regression_guards(client, api_token):
+@@ -1522,33 +1521,25 @@ def test_mcp_round14_regression_guards(client, api_token):
          mcp_endpoint.mark_session_initialized(exp_sid, protocol_version="2025-06-18")
          assert exp_sid not in mcp_endpoint._mcp_sessions
  
@@ -1196,17 +1257,22 @@ index baf22f805..0d58b574e 100644
 +    # 2. Stale Bearer header + valid trimmed query token authenticates and isolates session_key
      synth_token = "synthetic_mcp_token_98765"
 -    fake_route = {"path": "/devices", "method": "GET", "operation_id": "list_devices", "request_model": None}
-     with patch(
-         "api_server.mcp_endpoint.get_setting_value",
+-    with patch(
+-        "api_server.mcp_endpoint.get_setting_value",
 -        side_effect=lambda k: synth_token if k == "API_TOKEN" else ("20212" if k == "GRAPHQL_PORT" else get_setting_value(k)),
-+        side_effect=lambda k, **kw: synth_token if k == "API_TOKEN" else ("20212" if k == "GRAPHQL_PORT" else get_setting_value(k)),
-     ), \
+-    ), \
 -         patch("api_server.mcp_endpoint.find_route_for_tool", return_value=fake_route), \
 -         patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False), \
 -         patch("api_server.mcp_endpoint.requests.get") as mock_get:
 -        mock_get.return_value.status_code = 200
 -        mock_get.return_value.json.return_value = {"devices": []}
-+         patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool", return_value={"content": [{"type": "text", "text": "ok"}], "isError": False}) as mock_call:
++    with (
++        patch(
++            "api_server.mcp_endpoint.get_setting_value",
++            side_effect=lambda k, **kw: synth_token if k == "API_TOKEN" else ("20212" if k == "GRAPHQL_PORT" else get_setting_value(k)),
++        ),
++        patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool", return_value={"content": [{"type": "text", "text": "ok"}], "isError": False}) as mock_call,
++    ):
          r_tool = client.post(
              "/mcp",
              query_string={"token": f" {synth_token} "},
@@ -1227,7 +1293,7 @@ index baf22f805..0d58b574e 100644
  
      # 3. initialize with live session ID -> 400; initialize with terminated session ID -> 404
      init_ok = client.post(
-@@ -1719,3 +1704,499 @@ def test_mcp_round15_regression_guards(client, api_token):
+@@ -1719,3 +1710,513 @@ def test_mcp_round15_regression_guards(client, api_token):
          init_err_id = init_err.get_json()["id"]
          assert type(init_err_id) is int and init_err_id == 14
          assert init_err.get_json()["error"]["code"] == -32603
@@ -1309,6 +1375,20 @@ index baf22f805..0d58b574e 100644
 +    )
 +    assert trusted_resp.status_code == 200
 +    assert "https://192.168.50.10:20212/app/openapi.json" in trusted_resp.get_json()["result"]["instructions"]
++
++    # Trusted IPv6 loopback (::1)
++    trusted_v6_resp = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 106, "method": "initialize", "params": init_params("2025-06-18")},
++        headers=auth_headers(
++            api_token,
++            Host="192.168.50.10:20212",
++            **{"X-Forwarded-Proto": "https", "X-Forwarded-Prefix": "/app"},
++        ),
++        environ_base={"REMOTE_ADDR": "::1"},
++    )
++    assert trusted_v6_resp.status_code == 200
++    assert "https://192.168.50.10:20212/app/openapi.json" in trusted_v6_resp.get_json()["result"]["instructions"]
 +
 +    # Untrusted remote ignores X-Forwarded-*
 +    untrusted_resp = client.post(

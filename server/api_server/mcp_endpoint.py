@@ -106,6 +106,7 @@ def _release_sse_stream_slot() -> None:
         if _active_sse_streams > 0:
             _active_sse_streams -= 1
 
+
 # Background cleanup thread
 _cleanup_thread: Optional[threading.Thread] = None
 _cleanup_stop_event = threading.Event()
@@ -312,9 +313,7 @@ def _get_allowed_mcp_origins() -> set:
     configured = {
         origin.strip().rstrip("/")
         for origin in raw_origins.split(",")
-        if origin.strip()
-        and origin.strip() != "*"
-        and (origin.strip().startswith("http://") or origin.strip().startswith("https://"))
+        if origin.strip() and origin.strip() != "*" and (origin.strip().startswith("http://") or origin.strip().startswith("https://"))
     }
     if configured:
         return configured
@@ -762,7 +761,7 @@ def process_mcp_request(
 
 _SAFE_HOSTNAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,253}[A-Za-z0-9])?\Z")
 _SAFE_IPV6_HOST_RE = re.compile(r"^\[([A-Fa-f0-9:]+)\](?::(\d{1,5}))?\Z")
-_SAFE_PREFIX_RE = re.compile(r"/[A-Za-z0-9._/-]{1,64}")
+_SAFE_PREFIX_RE = re.compile(r"^/[A-Za-z0-9._/-]{1,64}\Z")
 
 
 def _get_safe_graphql_port() -> int:
@@ -839,14 +838,14 @@ def _get_request_api_base() -> str:
     )
     raw_prefix = (request.headers.get("X-Forwarded-Prefix") or "").split(",")[0].strip()
     stripped_prefix = raw_prefix.rstrip("/")
-    if (
-        trusted_proxy
-        and bool(_SAFE_PREFIX_RE.fullmatch(raw_prefix))
-        and "//" not in raw_prefix
-        and ".." not in raw_prefix
-        and stripped_prefix != ""
-        and all(seg and seg not in {".", ".."} for seg in stripped_prefix.split("/")[1:])
-    ):
+    if all((
+        trusted_proxy,
+        bool(_SAFE_PREFIX_RE.fullmatch(raw_prefix)),
+        "//" not in raw_prefix,
+        ".." not in raw_prefix,
+        stripped_prefix != "",
+        all(seg and seg not in {".", ".."} for seg in stripped_prefix.split("/")[1:]),
+    )):
         prefix = stripped_prefix
     else:
         prefix = ""
@@ -1538,13 +1537,11 @@ def _validate_initialize_params(params: Any) -> Optional[str]:
     if not isinstance(params.get("capabilities"), dict):
         return "Invalid params: capabilities must be an object"
     client_info = params.get("clientInfo")
-    if (
-        not isinstance(client_info, dict)
-        or not isinstance(client_info.get("name"), str)
-        or not client_info["name"].strip()
-        or not isinstance(client_info.get("version"), str)
-        or not client_info["version"].strip()
-    ):
+    if not isinstance(client_info, dict):
+        return "Invalid params: clientInfo must be an object with non-empty string name and version"
+    if not isinstance(client_info.get("name"), str) or not client_info["name"].strip():
+        return "Invalid params: clientInfo must be an object with non-empty string name and version"
+    if not isinstance(client_info.get("version"), str) or not client_info["version"].strip():
         return "Invalid params: clientInfo must be an object with non-empty string name and version"
     return None
 
@@ -1859,11 +1856,7 @@ def mcp_streamable_http():
             return jsonify(_error_response(None, -32600, f"Invalid batch size (must be 1..{MAX_BATCH_SIZE})")), 400, base_headers
 
         for item in data:
-            if (
-                _is_valid_jsonrpc_envelope(item)
-                and "id" in item
-                and item.get("method") == "initialize"
-            ):
+            if _is_valid_jsonrpc_envelope(item) and "id" in item and item.get("method") == "initialize":
                 return jsonify(_error_response(item.get("id"), -32600, "initialize cannot be sent in a batch")), 400, base_headers
 
         if all(_is_jsonrpc_response_object(item) for item in data):

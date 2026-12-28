@@ -2,6 +2,7 @@ import io
 import os
 import json
 import threading
+import warnings
 from unittest.mock import patch
 from urllib.parse import urlparse
 
@@ -10,8 +11,11 @@ from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
 from api_server import mcp_endpoint
-from api_server.api_server_start import app
 from helper import get_setting_value
+
+with warnings.catch_warnings():
+    warnings.filterwarnings("ignore", category=DeprecationWarning, module=r"ldap3\..*")
+    from api_server.api_server_start import app
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -1519,11 +1523,13 @@ def test_mcp_round14_regression_guards(client, api_token):
 
     # 2. Stale Bearer header + valid trimmed query token authenticates and isolates session_key
     synth_token = "synthetic_mcp_token_98765"
-    with patch(
-        "api_server.mcp_endpoint.get_setting_value",
-        side_effect=lambda k, **kw: synth_token if k == "API_TOKEN" else ("20212" if k == "GRAPHQL_PORT" else get_setting_value(k)),
-    ), \
-         patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool", return_value={"content": [{"type": "text", "text": "ok"}], "isError": False}) as mock_call:
+    with (
+        patch(
+            "api_server.mcp_endpoint.get_setting_value",
+            side_effect=lambda k, **kw: synth_token if k == "API_TOKEN" else ("20212" if k == "GRAPHQL_PORT" else get_setting_value(k)),
+        ),
+        patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool", return_value={"content": [{"type": "text", "text": "ok"}], "isError": False}) as mock_call,
+    ):
         r_tool = client.post(
             "/mcp",
             query_string={"token": f" {synth_token} "},
@@ -1782,6 +1788,20 @@ def test_nax3_forwarded_headers_and_host_validation(client, api_token):
     )
     assert trusted_resp.status_code == 200
     assert "https://192.168.50.10:20212/app/openapi.json" in trusted_resp.get_json()["result"]["instructions"]
+
+    # Trusted IPv6 loopback (::1)
+    trusted_v6_resp = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 106, "method": "initialize", "params": init_params("2025-06-18")},
+        headers=auth_headers(
+            api_token,
+            Host="192.168.50.10:20212",
+            **{"X-Forwarded-Proto": "https", "X-Forwarded-Prefix": "/app"},
+        ),
+        environ_base={"REMOTE_ADDR": "::1"},
+    )
+    assert trusted_v6_resp.status_code == 200
+    assert "https://192.168.50.10:20212/app/openapi.json" in trusted_v6_resp.get_json()["result"]["instructions"]
 
     # Untrusted remote ignores X-Forwarded-*
     untrusted_resp = client.post(
