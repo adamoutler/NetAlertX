@@ -67,7 +67,9 @@ def nax_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             },
             {
                 "setKey": "SCAN_SUBNETS", "setName": "Subnets", "setGroup": "General",
-                "setDescription": "Subnets", "setValue": ["192.168.1.0/24"], "setType": '{"dataType":"array"}', "setOverriddenByEnv": 0,
+                "setDescription": "Subnets", "setValue": ["192.168.1.0/24"],
+                "setType": '{"dataType": "array","elements": [{"elementType": "input","elementOptions": [{"placeholder": "192.168.1.0/24 --interface=eth1"},{"suffix": "_in"},{"cssClasses": "col-sm-10"},{"prefillValue": "null"}],"transformers": []},{"elementType": "button","elementOptions": [{"sourceSuffixes": ["_in"]},{"separator": ""},{"cssClasses": "col-xs-12"},{"onClick": "addList(this, false)"},{"getStringKey": "Gen_Add"}],"transformers": []},{"elementType": "select","elementHasInputValue": 1,"elementOptions": [{"multiple": "true"},{"readonly": "true"},{"editable": "true"}],"transformers": []},{"elementType": "button","elementOptions": [{"sourceSuffixes": []},{"separator": ""},{"cssClasses": "col-xs-6"},{"onClick": "removeAllOptions(this)"},{"getStringKey": "Gen_Remove_All"}],"transformers": []},{"elementType": "button","elementOptions": [{"sourceSuffixes": []},{"separator": ""},{"cssClasses": "col-xs-6"},{"onClick": "removeFromList(this)"},{"getStringKey": "Gen_Remove_Last"}],"transformers": []}]}',  # noqa: E501
+                "setOverriddenByEnv": 0,
             },
             {
                 "setKey": "API_TOKEN", "setName": "API Token", "setGroup": "API",
@@ -174,9 +176,33 @@ def test_list_tools_and_wire_budget(nax_env, monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(mcp_adapter, "get_setting_value", lambda _k: "")
     monkeypatch.setenv("MCP_DISABLED_TOOLS", "delete_devices")
-    res_op = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_device", "targets": ["aa:bb:cc:dd:ee:01"]})
+    res_op = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_device", "target": "aa:bb:cc:dd:ee:01"})
     assert res_op["isError"] is True
     assert "tool_disabled" in res_op["content"][0]["text"]
+
+
+def test_live_setting_bypasses_secondary_cache(nax_env, monkeypatch: pytest.MonkeyPatch):
+    import conf
+    import helper
+
+    monkeypatch.delenv("MCP_DISABLED_TOOLS", raising=False)
+    monkeypatch.setattr(mcp_adapter, "get_setting_value", helper.get_setting_value)
+    st_json = '{"dataType":"string","elements":[{"elementType":"input","elementOptions":[],"transformers":[]}]}'
+    monkeypatch.setattr(conf, "mySettings", [("MCP_DISABLED_TOOLS", "", "", st_json, "", "manage_settings")], raising=False)
+    monkeypatch.setattr(helper, "SETTINGS_SECONDARYCACHE", {"MCP_DISABLED_TOOLS": "manage_settings"}, raising=False)
+    assert "manage_settings" in mcp_adapter._configured_disabled_tools()
+
+    conf.mySettings = [("MCP_DISABLED_TOOLS", "", "", st_json, "", "network_probe")]
+    disabled = mcp_adapter._configured_disabled_tools()
+    assert "network_probe" in disabled
+    assert "manage_settings" not in disabled
+
+
+def test_is_readonly_setting_edge_cases():
+    assert mcp_adapter._is_readonly_setting({"setType": '{"readonly": "true"}'}) is True
+    assert mcp_adapter._is_readonly_setting({"setType": '{"readonly": "true", "editable": "true"}'}) is False
+    assert mcp_adapter._is_readonly_setting({"setType": 'not-json "readonly": true'}) is True
+    assert mcp_adapter._is_readonly_setting({"setType": 'not-json "readonly": true, "editable": true'}) is False
 
 
 def test_allowlist_and_error_boundary(nax_env, monkeypatch: pytest.MonkeyPatch):

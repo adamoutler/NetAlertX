@@ -179,10 +179,17 @@ def _err(code: str, message: str, **extra: Any) -> dict[str, Any]:
     return _reply({"error": code, "message": redact_secrets(message), **extra}, is_error=True)
 
 
+def _live_setting(key: str, default: Any = "") -> Any:
+    try:
+        return get_setting_value(key, default=default, use_cache=False)
+    except TypeError:
+        return get_setting_value(key)
+
+
 def _configured_disabled_tools() -> set[str]:
     tokens: set[str] = set()
     try:
-        setting_val = get_setting_value("MCP_DISABLED_TOOLS")
+        setting_val = _live_setting("MCP_DISABLED_TOOLS")
         if isinstance(setting_val, (list, tuple, set)):
             tokens.update(str(p).strip() for p in setting_val if str(p).strip())
         elif setting_val:
@@ -260,7 +267,7 @@ def _read_json_file(path: str, default: Any) -> Any:
 
 
 def _log_dir() -> str:
-    return os.getenv("NETALERTX_LOG") or str(get_setting_value("NETALERTX_LOG") or "/tmp/log")
+    return os.getenv("NETALERTX_LOG") or str(_live_setting("NETALERTX_LOG") or "/tmp/log")
 
 
 def _jail_log_path(log_name: str) -> tuple[str | None, dict[str, Any] | None]:
@@ -319,6 +326,27 @@ def _parse_set_type(meta: dict[str, Any]) -> dict[str, Any]:
         return json.loads(raw_type) if isinstance(raw_type, str) and raw_type.strip().startswith("{") else {}
     except Exception:
         return {}
+
+
+def _is_readonly_setting(meta: dict[str, Any]) -> bool:
+    st = _parse_set_type(meta)
+    if not st:
+        raw = str(meta.get("setType") or "")
+        has_ro = bool(re.search(r'"readonly"\s*:\s*(?:"true"|true)', raw, re.IGNORECASE))
+        has_ed = bool(re.search(r'"editable"\s*:\s*(?:"true"|true)', raw, re.IGNORECASE))
+        return has_ro and not has_ed
+    if str(st.get("readonly", "")).lower() == "true" and str(st.get("editable", "")).lower() != "true":
+        return True
+    elements = st.get("elements")
+    if isinstance(elements, list) and elements:
+        input_elems = [el for el in elements if isinstance(el, dict) and el.get("elementHasInputValue") == 1]
+        active_el = input_elems[0] if input_elems else (elements[-1] if isinstance(elements[-1], dict) else {})
+        opts = active_el.get("elementOptions") or []
+        opt_list = opts if isinstance(opts, list) else [opts]
+        has_ro = any(isinstance(o, dict) and str(o.get("readonly", "")).lower() == "true" for o in opt_list)
+        has_ed = any(isinstance(o, dict) and str(o.get("editable", "")).lower() == "true" for o in opt_list)
+        return has_ro and not has_ed
+    return False
 
 
 def _format_setting_literal(key: str, val: Any, meta: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -418,7 +446,7 @@ class McpSurfaceAdapter:
             "health": _call_endpoint(get_health_status)[0],
             "app_state": _read_json_file(_api_path("app_state.json"), {}),
             "queue_tail": (UserEventsQueueInstance().read_log() or [])[-10:],
-            "loaded_plugins": get_setting_value("LOADED_PLUGINS"),
+            "loaded_plugins": _live_setting("LOADED_PLUGINS"),
             "groups": _distinct_clean(all_devs, "devGroup"),
             "locations": _distinct_clean(all_devs, "devLocation"),
             "types": _distinct_clean(all_devs, "devType"),
@@ -668,7 +696,7 @@ class McpSurfaceAdapter:
             return _reply_endpoint(*_call_endpoint(network_interfaces))
         if action == "trigger_plugin":
             plugin = str(args.get("plugin") or "").strip()
-            loaded = get_setting_value("LOADED_PLUGINS") or []
+            loaded = _live_setting("LOADED_PLUGINS") or []
             if isinstance(loaded, str):
                 loaded = [p.strip() for p in loaded.split(",") if p.strip()]
             if not plugin or plugin not in loaded:
@@ -796,7 +824,7 @@ class McpSurfaceAdapter:
             if k not in by_key:
                 return _err("unknown_setting", f"Unknown setting '{k}'.")
             meta = by_key[k]
-            is_ro = bool(re.search(r'"readonly"\s*:\s*(?:"true"|true)', str(meta.get("setType") or ""), re.IGNORECASE))
+            is_ro = _is_readonly_setting(meta)
             if k in _IMMUTABLE_KEYS or k.startswith(_IMMUTABLE_PREFIXES) or _is_secret_setting(k, meta) or is_ro:
                 return _err("immutable_setting", f"Setting '{k}' is immutable, readonly, or secret-protected.")
             if int(meta.get("setOverriddenByEnv") or 0) == 1:

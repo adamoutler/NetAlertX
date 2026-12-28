@@ -1,9 +1,9 @@
 diff --git a/server/api_server/mcp_adapter.py b/server/api_server/mcp_adapter.py
 new file mode 100644
-index 000000000..76d3b46fb
+index 000000000..0cd69c3c0
 --- /dev/null
 +++ b/server/api_server/mcp_adapter.py
-@@ -0,0 +1,937 @@
+@@ -0,0 +1,965 @@
 +"""7-tool intent-driven MCP surface adapter for NetAlertX."""
 +
 +from __future__ import annotations
@@ -185,10 +185,17 @@ index 000000000..76d3b46fb
 +    return _reply({"error": code, "message": redact_secrets(message), **extra}, is_error=True)
 +
 +
++def _live_setting(key: str, default: Any = "") -> Any:
++    try:
++        return get_setting_value(key, default=default, use_cache=False)
++    except TypeError:
++        return get_setting_value(key)
++
++
 +def _configured_disabled_tools() -> set[str]:
 +    tokens: set[str] = set()
 +    try:
-+        setting_val = get_setting_value("MCP_DISABLED_TOOLS")
++        setting_val = _live_setting("MCP_DISABLED_TOOLS")
 +        if isinstance(setting_val, (list, tuple, set)):
 +            tokens.update(str(p).strip() for p in setting_val if str(p).strip())
 +        elif setting_val:
@@ -266,7 +273,7 @@ index 000000000..76d3b46fb
 +
 +
 +def _log_dir() -> str:
-+    return os.getenv("NETALERTX_LOG") or str(get_setting_value("NETALERTX_LOG") or "/tmp/log")
++    return os.getenv("NETALERTX_LOG") or str(_live_setting("NETALERTX_LOG") or "/tmp/log")
 +
 +
 +def _jail_log_path(log_name: str) -> tuple[str | None, dict[str, Any] | None]:
@@ -325,6 +332,27 @@ index 000000000..76d3b46fb
 +        return json.loads(raw_type) if isinstance(raw_type, str) and raw_type.strip().startswith("{") else {}
 +    except Exception:
 +        return {}
++
++
++def _is_readonly_setting(meta: dict[str, Any]) -> bool:
++    st = _parse_set_type(meta)
++    if not st:
++        raw = str(meta.get("setType") or "")
++        has_ro = bool(re.search(r'"readonly"\s*:\s*(?:"true"|true)', raw, re.IGNORECASE))
++        has_ed = bool(re.search(r'"editable"\s*:\s*(?:"true"|true)', raw, re.IGNORECASE))
++        return has_ro and not has_ed
++    if str(st.get("readonly", "")).lower() == "true" and str(st.get("editable", "")).lower() != "true":
++        return True
++    elements = st.get("elements")
++    if isinstance(elements, list) and elements:
++        input_elems = [el for el in elements if isinstance(el, dict) and el.get("elementHasInputValue") == 1]
++        active_el = input_elems[0] if input_elems else (elements[-1] if isinstance(elements[-1], dict) else {})
++        opts = active_el.get("elementOptions") or []
++        opt_list = opts if isinstance(opts, list) else [opts]
++        has_ro = any(isinstance(o, dict) and str(o.get("readonly", "")).lower() == "true" for o in opt_list)
++        has_ed = any(isinstance(o, dict) and str(o.get("editable", "")).lower() == "true" for o in opt_list)
++        return has_ro and not has_ed
++    return False
 +
 +
 +def _format_setting_literal(key: str, val: Any, meta: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -424,7 +452,7 @@ index 000000000..76d3b46fb
 +            "health": _call_endpoint(get_health_status)[0],
 +            "app_state": _read_json_file(_api_path("app_state.json"), {}),
 +            "queue_tail": (UserEventsQueueInstance().read_log() or [])[-10:],
-+            "loaded_plugins": get_setting_value("LOADED_PLUGINS"),
++            "loaded_plugins": _live_setting("LOADED_PLUGINS"),
 +            "groups": _distinct_clean(all_devs, "devGroup"),
 +            "locations": _distinct_clean(all_devs, "devLocation"),
 +            "types": _distinct_clean(all_devs, "devType"),
@@ -674,7 +702,7 @@ index 000000000..76d3b46fb
 +            return _reply_endpoint(*_call_endpoint(network_interfaces))
 +        if action == "trigger_plugin":
 +            plugin = str(args.get("plugin") or "").strip()
-+            loaded = get_setting_value("LOADED_PLUGINS") or []
++            loaded = _live_setting("LOADED_PLUGINS") or []
 +            if isinstance(loaded, str):
 +                loaded = [p.strip() for p in loaded.split(",") if p.strip()]
 +            if not plugin or plugin not in loaded:
@@ -802,7 +830,7 @@ index 000000000..76d3b46fb
 +            if k not in by_key:
 +                return _err("unknown_setting", f"Unknown setting '{k}'.")
 +            meta = by_key[k]
-+            is_ro = bool(re.search(r'"readonly"\s*:\s*(?:"true"|true)', str(meta.get("setType") or ""), re.IGNORECASE))
++            is_ro = _is_readonly_setting(meta)
 +            if k in _IMMUTABLE_KEYS or k.startswith(_IMMUTABLE_PREFIXES) or _is_secret_setting(k, meta) or is_ro:
 +                return _err("immutable_setting", f"Setting '{k}' is immutable, readonly, or secret-protected.")
 +            if int(meta.get("setOverriddenByEnv") or 0) == 1:
@@ -943,10 +971,10 @@ index 000000000..76d3b46fb
 +MCP_ADAPTER = McpSurfaceAdapter()
 diff --git a/test/api_endpoints/test_mcp_adapter.py b/test/api_endpoints/test_mcp_adapter.py
 new file mode 100644
-index 000000000..f3a561646
+index 000000000..63d1ecc16
 --- /dev/null
 +++ b/test/api_endpoints/test_mcp_adapter.py
-@@ -0,0 +1,616 @@
+@@ -0,0 +1,642 @@
 +"""Comprehensive tests for server/api_server/mcp_adapter.py."""
 +
 +from __future__ import annotations
@@ -1016,7 +1044,9 @@ index 000000000..f3a561646
 +            },
 +            {
 +                "setKey": "SCAN_SUBNETS", "setName": "Subnets", "setGroup": "General",
-+                "setDescription": "Subnets", "setValue": ["192.168.1.0/24"], "setType": '{"dataType":"array"}', "setOverriddenByEnv": 0,
++                "setDescription": "Subnets", "setValue": ["192.168.1.0/24"],
++                "setType": '{"dataType": "array","elements": [{"elementType": "input","elementOptions": [{"placeholder": "192.168.1.0/24 --interface=eth1"},{"suffix": "_in"},{"cssClasses": "col-sm-10"},{"prefillValue": "null"}],"transformers": []},{"elementType": "button","elementOptions": [{"sourceSuffixes": ["_in"]},{"separator": ""},{"cssClasses": "col-xs-12"},{"onClick": "addList(this, false)"},{"getStringKey": "Gen_Add"}],"transformers": []},{"elementType": "select","elementHasInputValue": 1,"elementOptions": [{"multiple": "true"},{"readonly": "true"},{"editable": "true"}],"transformers": []},{"elementType": "button","elementOptions": [{"sourceSuffixes": []},{"separator": ""},{"cssClasses": "col-xs-6"},{"onClick": "removeAllOptions(this)"},{"getStringKey": "Gen_Remove_All"}],"transformers": []},{"elementType": "button","elementOptions": [{"sourceSuffixes": []},{"separator": ""},{"cssClasses": "col-xs-6"},{"onClick": "removeFromList(this)"},{"getStringKey": "Gen_Remove_Last"}],"transformers": []}]}',  # noqa: E501
++                "setOverriddenByEnv": 0,
 +            },
 +            {
 +                "setKey": "API_TOKEN", "setName": "API Token", "setGroup": "API",
@@ -1123,9 +1153,33 @@ index 000000000..f3a561646
 +
 +    monkeypatch.setattr(mcp_adapter, "get_setting_value", lambda _k: "")
 +    monkeypatch.setenv("MCP_DISABLED_TOOLS", "delete_devices")
-+    res_op = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_device", "targets": ["aa:bb:cc:dd:ee:01"]})
++    res_op = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_device", "target": "aa:bb:cc:dd:ee:01"})
 +    assert res_op["isError"] is True
 +    assert "tool_disabled" in res_op["content"][0]["text"]
++
++
++def test_live_setting_bypasses_secondary_cache(nax_env, monkeypatch: pytest.MonkeyPatch):
++    import conf
++    import helper
++
++    monkeypatch.delenv("MCP_DISABLED_TOOLS", raising=False)
++    monkeypatch.setattr(mcp_adapter, "get_setting_value", helper.get_setting_value)
++    st_json = '{"dataType":"string","elements":[{"elementType":"input","elementOptions":[],"transformers":[]}]}'
++    monkeypatch.setattr(conf, "mySettings", [("MCP_DISABLED_TOOLS", "", "", st_json, "", "manage_settings")], raising=False)
++    monkeypatch.setattr(helper, "SETTINGS_SECONDARYCACHE", {"MCP_DISABLED_TOOLS": "manage_settings"}, raising=False)
++    assert "manage_settings" in mcp_adapter._configured_disabled_tools()
++
++    conf.mySettings = [("MCP_DISABLED_TOOLS", "", "", st_json, "", "network_probe")]
++    disabled = mcp_adapter._configured_disabled_tools()
++    assert "network_probe" in disabled
++    assert "manage_settings" not in disabled
++
++
++def test_is_readonly_setting_edge_cases():
++    assert mcp_adapter._is_readonly_setting({"setType": '{"readonly": "true"}'}) is True
++    assert mcp_adapter._is_readonly_setting({"setType": '{"readonly": "true", "editable": "true"}'}) is False
++    assert mcp_adapter._is_readonly_setting({"setType": 'not-json "readonly": true'}) is True
++    assert mcp_adapter._is_readonly_setting({"setType": 'not-json "readonly": true, "editable": true'}) is False
 +
 +
 +def test_allowlist_and_error_boundary(nax_env, monkeypatch: pytest.MonkeyPatch):
