@@ -1,0 +1,28 @@
+$ PYTHONPATH="/home/adamoutler/.gemini/antigravity-cli/brain/d7b03d27-73b1-48e1-ac90-c18683ab3e89/scratch/nax_test_env/cov_only:/home/adamoutler/MeatloafBot/NetAlertX-mcp-adapter/server:/home/adamoutler/MeatloafBot/NetAlertX-mcp-adapter/server/plugins" /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 -m pytest -W error -o addopts="" --cov=api_server.mcp_endpoint --cov-report=term-missing --cov-fail-under=95 test/api_endpoints/test_mcp_helpers.py test/api_endpoints/test_mcp_adapter.py test/api_endpoints/test_mcp_endpoint.py test/api_endpoints/test_mcp_openapi_spec.py test/api_endpoints/test_mcp_disabled_tools.py test/test_mcp_disablement.py
+# pytest interpreter: /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 (Python 3.12.7)
+============================= test session starts ==============================
+platform linux -- Python 3.12.7, pytest-9.1.1, pluggy-1.7.0
+rootdir: /home/adamoutler/MeatloafBot/NetAlertX-mcp-adapter
+configfile: pyproject.toml
+plugins: cov-7.1.0, anyio-4.15.1
+collected 133 items
+
+test/api_endpoints/test_mcp_helpers.py ......................            [ 16%]
+test/api_endpoints/test_mcp_adapter.py ...................               [ 30%]
+test/api_endpoints/test_mcp_endpoint.py ................................ [ 54%]
+............................                                             [ 75%]
+test/api_endpoints/test_mcp_openapi_spec.py ..........................   [ 95%]
+test/api_endpoints/test_mcp_disabled_tools.py ..                         [ 96%]
+test/test_mcp_disablement.py ....                                        [100%]
+
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.7-final-0 ________________
+
+Name                                Stmts   Miss  Cover   Missing
+-----------------------------------------------------------------
+server/api_server/mcp_endpoint.py    1061     42    96%   228-230, 667, 671, 691, 872, 953-955, 1595, 1629, 1632-1633, 1637-1638, 1641-1643, 1646-1649, 1671, 1680, 1717, 1756, 1778-1779, 1784-1785, 1789-1790, 1806-1809, 1872-1874, 1915, 1923, 1943, 1949, 1999
+-----------------------------------------------------------------
+TOTAL                                1061     42    96%
+Required test coverage of 95% reached. Total coverage: 96.04%
+============================= 133 passed in 12.61s =============================
+EXIT_CODE=0

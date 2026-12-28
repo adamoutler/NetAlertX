@@ -1,0 +1,11 @@
+41f6e9e0cd9b54f782ac55a300c6721ffcbeb89fba3886295200e18a3633c313  server/api_server/mcp_endpoint.py
+282532abb38ccadc3a973b4a397b3de455eb48d7f2768d948a330ef11152f767  front/llms.txt
+e41ac24bc50cd1991f0ac38b77bccf75860e4d7c205aaa87ea087ac68c6c0a59  docs/API_MCP.md
+b2ebcd55d66a960f20a2213e1f3b32042649eb9a1855c4584b54be0618b4b0c9  test/api_endpoints/test_mcp_endpoint.py
+a344fbf1586462f5f436c92fcedda0577eac6eea887b422c9b3d9f203903fea2  docs/qa/NAX-5/git-diff.patch
+fa35f6d910198607cb90f63001de8a92d46d71877f69186a728cc03484c84345  docs/qa/NAX-5/unit-test-results.txt
+19379da628d1e3a72142d949d9f34d3ce2154c85729b0723ca0efec8228b4c88  docs/qa/NAX-5/build-check.txt
+599423d035c0deae7cbdd78e3e6c524c741a1003605ec7a71707b7f71d47e475  docs/qa/NAX-5/api-specialist-review.md
+776a582d06bd15aa84e9af9e6c3f8ac5f8a7f38d330aa7ed4099fa5bf1eaa46a  docs/qa/NAX-5/ui-specialist-review.md
+26b5509b17895dfe33bc6ed305a003da1aaaf20191ef361a9569469f9da3ae85  docs/qa/NAX-5/message-to-reality-checker.md
+177f7ce8802ec3afd4948891bbf7afe3713385277c31d01e081be9d5a8484d65  docs/qa/NAX-5/reality-checker-report.md

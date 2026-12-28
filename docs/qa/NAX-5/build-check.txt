@@ -1,0 +1,41 @@
+== versions ==
+system_python: /usr/bin/python3 (Python 3.14.4)
+pytest_python: /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 (Python 3.12.7)
+flake8_version: 7.4.1 (mccabe: 0.7.0, pycodestyle: 2.15.0, pyflakes: 4.0.3) CPython 3.14.4 on Linux 
+== py_compile ==
+$ /usr/bin/python3 -m py_compile server/api_server/mcp_endpoint.py test/api_endpoints/test_mcp_endpoint.py
+PY_COMPILE_EXIT=0
+== flake8 ==
+$ PYTHONPATH="/home/adamoutler/.cache/uv/archive-v0/RMjI08xkD8PPjomrG1Kd3/lib/python3.14/site-packages" /usr/bin/python3 -m flake8 --select=E9,F63,F7,F82,W503,W504 server/api_server/mcp_endpoint.py test/api_endpoints/test_mcp_endpoint.py
+FLAKE8_EXIT=0
+== check_dependency_mirroring ==
+$ /usr/bin/python3 scripts/check_dependency_mirroring.py origin/main
+No dependency-mirroring gap detected.
+DEP_MIRROR_EXIT=0
+== llms_txt_budget_and_links ==
+$ /usr/bin/python3 -c 'import pathlib, re; p = pathlib.Path("front/llms.txt"); t = p.read_text(encoding="utf-8"); lines = t.splitlines(); raw_b = len(t.encode("utf-8")); links = re.findall(r"https://raw\.githubusercontent\.com/netalertx/NetAlertX/main/(docs/[^\s\)]+)", t); missing = [l for l in links if not pathlib.Path(l).is_file()]; print(f"LLMS_LINES: {len(lines)}"); print(f"LLMS_BYTES: {raw_b}"); print(f"LLMS_DOC_LINKS: {len(links)}"); print(f"LLMS_MISSING: {missing}"); assert len(lines) <= 65 and raw_b < 5000 and not missing'
+LLMS_LINES: 58
+LLMS_BYTES: 4878
+LLMS_DOC_LINKS: 24
+LLMS_MISSING: []
+LLMS_EXIT=0
+== dash_check ==
+$ /usr/bin/python3 -c 'import pathlib, sys; bad = [f"{p}: {n}" for p in ("server/api_server/mcp_endpoint.py", "front/llms.txt", "docs/API_MCP.md", "test/api_endpoints/test_mcp_endpoint.py") for ch, n in (("\u2014", "em-dash"), ("\u2013", "en-dash")) if ch in pathlib.Path(p).read_text(encoding="utf-8")]; print("\n".join(bad) if bad else "DASH_CHECK=OK"); sys.exit(1 if bad else 0)'
+DASH_CHECK=OK
+DASH_EXIT=0
+== zero_churn_diff_check ==
+$ git diff --name-only origin/main -- server/api_server/api_server_start.py server/api_server/openapi server/api_server/nettools_endpoint.py server/models/device_instance.py requirements.txt install .devcontainer test/api_endpoints/test_mcp_openapi_spec.py test/api_endpoints/test_mcp_disabled_tools.py test/test_mcp_disablement.py
+ZERO_CHURN_EXIT=0
+== tracked_modified_vs_head ==
+$ git diff --name-only HEAD
+docs/API_MCP.md
+front/llms.txt
+server/api_server/mcp_endpoint.py
+test/api_endpoints/test_mcp_endpoint.py
+$ git status --short
+ M docs/API_MCP.md
+ M front/llms.txt
+ M server/api_server/mcp_endpoint.py
+ M test/api_endpoints/test_mcp_endpoint.py
+?? docs/qa/NAX-5/
+TRACKED_CHECK_EXIT=0

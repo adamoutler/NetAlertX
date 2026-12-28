@@ -21,6 +21,8 @@ Connect via Streamable HTTP (`POST /mcp` and `GET /mcp`):
 }
 ```
 - **7 Intent Tools (Compact YAML):** `network_overview`, `devices`, `manage_device`, `network_probe`, `investigate_events`, `manage_settings`, `purge_records`.
+- **Client Variants:** Use `"type": "http"` or `"serverUrl"` if required; replace loopback with host LAN IP/proxy remotely.
+- **Compact YAML Semantics:** Empty scalars/dicts (`""`, `null`, `{}`) are pruned; result-list containers (`items: []`) are preserved.
 - **Direct REST Fallback:** Full OpenAPI 3.1 schema at `http://<HOST>:<GRAPHQL_PORT>/openapi.json` using the same `Authorization: Bearer <API_TOKEN>` header.
 
 ## Documentation Index

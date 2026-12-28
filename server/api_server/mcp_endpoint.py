@@ -23,8 +23,10 @@ Architecture:
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import ipaddress
+import stat
 import threading
 import json
 import uuid
@@ -49,7 +51,7 @@ from logger import mylog, sanitize_for_log
 from .openapi.spec_generator import generate_openapi_spec
 from .openapi.registry import get_registry, is_tool_disabled
 from .mcp_adapter import MCP_ADAPTER, ToolNotFoundError
-from .mcp_helpers import redact_secrets
+from .mcp_helpers import redact_secrets, strip_ansi
 
 # =============================================================================
 # CONSTANTS & CONFIGURATION
@@ -1219,7 +1221,7 @@ def _list_resources() -> List[Dict[str, Any]]:
 
     for filename, description in log_files:
         log_path = os.path.join(log_dir, filename)
-        if os.path.exists(log_path):
+        if os.path.isfile(log_path) and not os.path.islink(log_path):
             resources.append({
                 "uri": f"netalertx://logs/{filename}",
                 "name": filename,
@@ -1229,21 +1231,34 @@ def _list_resources() -> List[Dict[str, Any]]:
 
     # Plugin logs
     plugin_log_dir = os.path.join(log_dir, "plugins")
-    if os.path.exists(plugin_log_dir):
+    if os.path.isdir(plugin_log_dir) and not os.path.islink(plugin_log_dir):
         try:
-            for filename in os.listdir(plugin_log_dir):
-                if filename.endswith(".log"):
-                    resources.append({
-                        "uri": f"netalertx://logs/plugins/{filename}",
-                        "name": f"plugins/{filename}",
-                        "description": f"Plugin log: {filename}",
-                        "mimeType": "text/plain"
-                    })
+            for filename in sorted(os.listdir(plugin_log_dir)):
+                fl = filename.lower()
+                if any((
+                    not filename.endswith(".log"),
+                    ".encoded." in fl,
+                    ".decoded." in fl,
+                    not _MCP_LOG_REL_RE.fullmatch(f"plugins/{filename}"),
+                )):
+                    continue
+                plugin_log_path = os.path.join(plugin_log_dir, filename)
+                if os.path.islink(plugin_log_path) or not os.path.isfile(plugin_log_path):
+                    continue
+                resources.append({
+                    "uri": f"netalertx://logs/plugins/{filename}",
+                    "name": f"plugins/{filename}",
+                    "description": f"Plugin log: {filename}",
+                    "mimeType": "text/plain"
+                })
         except OSError as e:
             # Handle permission errors or other filesystem issues gracefully
             mylog("none", [f"[MCP] Error listing plugin_log_dir ({plugin_log_dir}): {e}"])
 
     return resources
+
+
+_MCP_LOG_REL_RE = re.compile(r"^(?:plugins/)?(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.log\Z")
 
 
 def _read_resource(uri: str) -> List[Dict[str, Any]]:
@@ -1271,36 +1286,73 @@ def _read_resource(uri: str) -> List[Dict[str, Any]]:
         return [{"uri": uri, "text": "Error: NETALERTX_LOG directory not configured"}]
 
     if uri.startswith("netalertx://logs/"):
-        relative_path = uri.replace("netalertx://logs/", "")
-        file_path = os.path.join(log_dir, relative_path)
-
-        # Security: ensure path is within log directory
-        real_log_dir = os.path.realpath(log_dir)
-        real_path = os.path.realpath(file_path)
-
-        if not real_path.startswith(real_log_dir + os.sep) or real_path == real_log_dir:
+        rel_path = uri[len("netalertx://logs/"):]
+        rl = rel_path.lower()
+        if any((
+            ".." in rel_path,
+            ".encoded." in rl,
+            ".decoded." in rl,
+            not _MCP_LOG_REL_RE.fullmatch(rel_path),
+        )):
             return [{"uri": uri, "text": "Access denied: path outside log directory"}]
 
-        if os.path.isfile(real_path):
+        real_log_dir = os.path.realpath(log_dir)
+        o_dir = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        o_file = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
+        parts = rel_path.split("/")
+        dir_fd = -1
+        sub_fd = -1
+        fd = -1
+        try:
+            dir_fd = os.open(real_log_dir, o_dir)
+            if len(parts) == 2:
+                sub_fd = os.open(parts[0], o_dir, dir_fd=dir_fd)
+                target_dir_fd = sub_fd
+                leaf = parts[1]
+            else:
+                target_dir_fd = dir_fd
+                leaf = parts[0]
+            fd = os.open(leaf, o_file, dir_fd=target_dir_fd)
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                return [{"uri": uri, "text": "Access denied: not a regular file"}]
+
+            # Stream the file and retain only the last 500 lines
+            file_obj = os.fdopen(fd, "r", encoding="utf-8", errors="replace")
+            fd = -1
+            with file_obj as f:
+                last_lines = deque(f, maxlen=500)
+
+            return [{
+                "uri": uri,
+                "mimeType": "text/plain",
+                "text": "".join(redact_secrets(strip_ansi(ln)) for ln in last_lines)
+            }]
+        except FileNotFoundError:
+            return [{"uri": uri, "text": "File not found"}]
+        except OSError as e:
+            if e.errno == getattr(errno, "ELOOP", -1):
+                return [{"uri": uri, "text": "Access denied: symlink not allowed"}]
+            if e.errno == getattr(errno, "ENOTDIR", -1):
+                return [{"uri": uri, "text": "Access denied: symlink or non-directory path not allowed"}]
             try:
-                # Stream the file and retain only the last 500 lines
-                with open(real_path, "r", encoding="utf-8", errors="replace") as f:
-                    last_lines = deque(f, maxlen=500)
-
-                return [{
-                    "uri": uri,
-                    "mimeType": "text/plain",
-                    "text": redact_secrets("".join(last_lines))
-                }]
-
-            except Exception as e:
-                try:
-                    mylog("none", [f"[MCP] Error reading resource {sanitize_for_log(uri)}: {sanitize_for_log(e)}"])
-                except Exception:
-                    pass
-                return [{"uri": uri, "text": "Error reading file"}]
-
-        return [{"uri": uri, "text": "File not found"}]
+                mylog("none", [f"[MCP] Error reading resource {sanitize_for_log(uri)}: {sanitize_for_log(e)}"])
+            except Exception:
+                pass
+            return [{"uri": uri, "text": "Error reading file"}]
+        except Exception as e:
+            try:
+                mylog("none", [f"[MCP] Error reading resource {sanitize_for_log(uri)}: {sanitize_for_log(e)}"])
+            except Exception:
+                pass
+            return [{"uri": uri, "text": "Error reading file"}]
+        finally:
+            for open_fd in (fd, sub_fd, dir_fd):
+                if open_fd >= 0:
+                    try:
+                        os.close(open_fd)
+                    except OSError:
+                        pass
 
     return [{"uri": uri, "text": "Unknown resource type"}]
 

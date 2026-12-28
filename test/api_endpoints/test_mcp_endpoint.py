@@ -2095,12 +2095,12 @@ def test_nax3_session_resource_jsonrpc_http_edges(client, api_token, tmp_path):
          patch("api_server.mcp_endpoint.os.listdir", side_effect=OSError("perm")):
         assert len(mcp_endpoint._list_resources()) >= 1
 
-    # _read_resource OSError on llms.txt and log file
-    with patch("builtins.open", side_effect=OSError("read err")):
+    # _read_resource OSError on llms.txt and log file (module-scoped open mock avoids logger thread race)
+    with patch("api_server.mcp_endpoint.open", create=True, side_effect=OSError("read err")):
         assert "Error: llms.txt" in mcp_endpoint._read_resource("netalertx://llms.txt")[0]["text"]
-        with patch("api_server.mcp_endpoint.get_log_dir", return_value=str(log_dir)), \
-             patch("api_server.mcp_endpoint.os.path.isfile", return_value=True):
-            assert "Error reading file" in mcp_endpoint._read_resource("netalertx://logs/app.log")[0]["text"]
+    with patch("api_server.mcp_endpoint.get_log_dir", return_value=str(log_dir)), \
+         patch("api_server.mcp_endpoint.os.open", side_effect=OSError("read err")):
+        assert "Error reading file" in mcp_endpoint._read_resource("netalertx://logs/app.log")[0]["text"]
 
     # _is_jsonrpc_response_object & process_mcp_request edges
     assert mcp_endpoint._is_jsonrpc_response_object("not-dict") is False
@@ -2220,3 +2220,220 @@ def test_nax3_r2_hardening_and_param_validation(client, api_token):
         )
         assert t_none.status_code == 200
         assert t_none.get_json()["result"]["isError"] is False
+
+
+def test_mcp_logs_strip_ansi_and_redact_mid_token_secrets(client, api_token, tmp_path, monkeypatch):
+    """resources/read on logs strips CSI/OSC ANSI sequences before secret redaction."""
+    log_dir = tmp_path / "log"
+    plugins_dir = log_dir / "plugins"
+    plugins_dir.mkdir(parents=True)
+    (log_dir / "app.log").write_text(
+        "\x1b[31mINFO\x1b[0m startup\n"
+        "\x1b]0;title\x07API_TOKEN=\x1b[32mtok_demo_123\x1b[0m\n",
+        encoding="utf-8",
+    )
+    (plugins_dir / "last_result.ARPSCAN.log").write_text(
+        "\x1b[33mWARN\x1b[0m scan complete\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("NETALERTX_LOG", str(log_dir))
+
+    res_app = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 401, "method": "resources/read", "params": {"uri": "netalertx://logs/app.log"}},
+        headers=auth_headers(api_token),
+    )
+    app_text = res_app.get_json()["result"]["contents"][0]["text"]
+    assert "\x1b" not in app_text
+    assert "INFO startup" in app_text
+    assert "tok_demo_123" not in app_text
+    assert "API_TOKEN=<redacted>" in app_text
+
+    res_plugin = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 402,
+            "method": "resources/read",
+            "params": {"uri": "netalertx://logs/plugins/last_result.ARPSCAN.log"},
+        },
+        headers=auth_headers(api_token),
+    )
+    plugin_text = res_plugin.get_json()["result"]["contents"][0]["text"]
+    assert "\x1b" not in plugin_text
+    assert "WARN scan complete" in plugin_text
+
+
+def test_mcp_logs_reject_symlinks_temp_files_and_traversal(client, api_token, tmp_path, monkeypatch):
+    """Symlinked logs and .encoded./.decoded. temp files are excluded from list and denied on read."""
+    log_dir = tmp_path / "log"
+    plugins_dir = log_dir / "plugins"
+    plugins_dir.mkdir(parents=True)
+    secret_file = tmp_path / "outside.log"
+    secret_file.write_text("secret-outside", encoding="utf-8")
+
+    (log_dir / "app.log").symlink_to(secret_file)
+    (plugins_dir / "sym.log").symlink_to(secret_file)
+    (plugins_dir / "script.encoded.log").write_text("encoded", encoding="utf-8")
+    (plugins_dir / "script.decoded.log").write_text("decoded", encoding="utf-8")
+    (plugins_dir / "valid.log").write_text("ok", encoding="utf-8")
+    monkeypatch.setenv("NETALERTX_LOG", str(log_dir))
+
+    res_list = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 403, "method": "resources/list"},
+        headers=auth_headers(api_token),
+    )
+    uris = [item["uri"] for item in res_list.get_json()["result"]["resources"]]
+    assert "netalertx://logs/app.log" not in uris
+    assert "netalertx://logs/plugins/sym.log" not in uris
+    assert "netalertx://logs/plugins/script.encoded.log" not in uris
+    assert "netalertx://logs/plugins/script.decoded.log" not in uris
+    assert "netalertx://logs/plugins/valid.log" in uris
+
+    for bad_uri, expected in (
+        ("netalertx://logs/app.log", "symlink not allowed"),
+        ("netalertx://logs/.log", "path outside log directory"),
+        ("netalertx://logs/plugins/sym.log", "symlink not allowed"),
+        ("netalertx://logs/plugins/script.encoded.log", "path outside log directory"),
+        ("netalertx://logs/plugins/script.ENCODED.log", "path outside log directory"),
+        ("netalertx://logs/plugins/script.Decoded.log", "path outside log directory"),
+        ("netalertx://logs/plugins/.log", "path outside log directory"),
+        ("netalertx://logs/plugins/.hidden.log", "path outside log directory"),
+        ("netalertx://logs/plugins/a..b.log", "path outside log directory"),
+        (f"netalertx://logs/plugins/{'a' * 129}.log", "path outside log directory"),
+        ("netalertx://logs/../../etc/passwd", "path outside log directory"),
+    ):
+        res_read = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 404, "method": "resources/read", "params": {"uri": bad_uri}},
+            headers=auth_headers(api_token),
+        )
+        assert expected in res_read.get_json()["result"]["contents"][0]["text"]
+
+    # _list_resources excludes uppercase temp files, leading-dot files, double-dot files, FIFOs, non-regular top-level app.log, regular-file plugins, and symlinked plugins/
+    (plugins_dir / "upper.ENCODED.log").write_text("x\n", encoding="utf-8")
+    (plugins_dir / "mixed.Decoded.log").write_text("x\n", encoding="utf-8")
+    (plugins_dir / ".log").write_text("x\n", encoding="utf-8")
+    (plugins_dir / ".hidden.log").write_text("x\n", encoding="utf-8")
+    (plugins_dir / "a..b.log").write_text("x\n", encoding="utf-8")
+    (plugins_dir / "ansi_sec.log").write_text("\x1b[31mAPI_TOKEN=tok_ep_1\x1b[0m\n", encoding="utf-8")
+    fifo_p = plugins_dir / "pipe.log"
+    os.mkfifo(fifo_p)
+    top_fifo_dir = tmp_path / "top_fifo_log"
+    top_fifo_dir.mkdir()
+    os.mkfifo(top_fifo_dir / "app.log")
+    (top_fifo_dir / "plugins").write_text("not-a-dir", encoding="utf-8")
+    monkeypatch.setenv("NETALERTX_LOG", str(top_fifo_dir))
+    top_uris = [r["uri"] for r in mcp_endpoint._list_resources()]
+    assert "netalertx://logs/app.log" not in top_uris
+    assert "symlink or non-directory path not allowed" in mcp_endpoint._read_resource("netalertx://logs/plugins/valid.log")[0]["text"]
+
+    monkeypatch.setenv("NETALERTX_LOG", str(log_dir))
+    list_uris = [r["uri"] for r in mcp_endpoint._list_resources()]
+    for excluded in (
+        "netalertx://logs/plugins/upper.ENCODED.log",
+        "netalertx://logs/plugins/mixed.Decoded.log",
+        "netalertx://logs/plugins/.log",
+        "netalertx://logs/plugins/.hidden.log",
+        "netalertx://logs/plugins/a..b.log",
+        "netalertx://logs/plugins/pipe.log",
+    ):
+        assert excluded not in list_uris
+
+    # Combined ANSI + secret scrubbing in plugins/ansi_sec.log & real FIFO rejection
+    res_as = mcp_endpoint._read_resource("netalertx://logs/plugins/ansi_sec.log")[0]["text"]
+    assert "\x1b[" not in res_as and "[31m" not in res_as and "tok_ep_1" not in res_as and "<redacted>" in res_as
+    assert "not a regular file" in mcp_endpoint._read_resource("netalertx://logs/plugins/pipe.log")[0]["text"]
+
+    # Symlinked plugins/ directory excluded from both resources/list and resources/read
+    sym_plugins_root = tmp_path / "sym_log"
+    sym_plugins_root.mkdir()
+    (sym_plugins_root / "plugins").symlink_to(plugins_dir)
+    monkeypatch.setenv("NETALERTX_LOG", str(sym_plugins_root))
+    assert not any(r["uri"].startswith("netalertx://logs/plugins/") for r in mcp_endpoint._list_resources())
+    res_sym_dir = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 406, "method": "resources/read", "params": {"uri": "netalertx://logs/plugins/valid.log"}},
+        headers=auth_headers(api_token),
+    )
+    assert "symlink or non-directory path not allowed" in res_sym_dir.get_json()["result"]["contents"][0]["text"]
+
+    # ELOOP, ENOTDIR, non-regular S_ISREG fstat, os.fdopen exception, and cleanup-error edges
+    import errno
+    from unittest.mock import MagicMock
+
+    monkeypatch.setenv("NETALERTX_LOG", str(log_dir))
+    assert "File not found" in mcp_endpoint._read_resource("netalertx://logs/missing_xyz.log")[0]["text"]
+    assert "Unknown resource" in mcp_endpoint._read_resource("netalertx://other/x")[0]["text"]
+    with patch("api_server.mcp_endpoint.get_log_dir", return_value=""):
+        assert "not configured" in mcp_endpoint._read_resource("netalertx://logs/app.log")[0]["text"]
+    with patch("api_server.mcp_endpoint.os.open", side_effect=OSError(errno.ELOOP, "symlink")):
+        assert "symlink not allowed" in mcp_endpoint._read_resource("netalertx://logs/plugins/valid.log")[0]["text"]
+    with patch("api_server.mcp_endpoint.os.open", side_effect=OSError(errno.ENOTDIR, "not dir")):
+        assert "symlink or non-directory path not allowed" in mcp_endpoint._read_resource("netalertx://logs/plugins/valid.log")[0]["text"]
+    with patch("api_server.mcp_endpoint.os.open", side_effect=OSError(errno.EACCES, "perm")), \
+         patch("api_server.mcp_endpoint.mylog", side_effect=RuntimeError("log err")):
+        assert "Error reading file" in mcp_endpoint._read_resource("netalertx://logs/plugins/valid.log")[0]["text"]
+    with patch("api_server.mcp_endpoint.os.open", side_effect=[101, 102, 999]), \
+         patch("api_server.mcp_endpoint.os.fstat", return_value=MagicMock(st_mode=0)), \
+         patch("api_server.mcp_endpoint.os.close") as mock_close:
+        assert "Access denied" in mcp_endpoint._read_resource("netalertx://logs/plugins/valid.log")[0]["text"]
+        assert [c.args for c in mock_close.call_args_list] == [(999,), (102,), (101,)]
+    with patch("api_server.mcp_endpoint.os.open", side_effect=[201, 202, 998]), \
+         patch("api_server.mcp_endpoint.os.fstat", return_value=MagicMock(st_mode=0o100644)), \
+         patch("api_server.mcp_endpoint.os.fdopen", side_effect=OSError("fdopen err")), \
+         patch("api_server.mcp_endpoint.os.close", side_effect=OSError("close err")) as mock_close_fd:
+        assert "Error reading file" in mcp_endpoint._read_resource("netalertx://logs/plugins/valid.log")[0]["text"]
+        assert [c.args for c in mock_close_fd.call_args_list] == [(998,), (202,), (201,)]
+    with patch("api_server.mcp_endpoint.os.open", side_effect=[301, 302, 997]), \
+         patch("api_server.mcp_endpoint.os.fstat", return_value=MagicMock(st_mode=0o100644)), \
+         patch("api_server.mcp_endpoint.os.fdopen", side_effect=RuntimeError("boom")), \
+         patch("api_server.mcp_endpoint.mylog", side_effect=RuntimeError("log err")), \
+         patch("api_server.mcp_endpoint.os.close") as mock_close_rt:
+        assert "Error reading file" in mcp_endpoint._read_resource("netalertx://logs/plugins/valid.log")[0]["text"]
+        assert [c.args for c in mock_close_rt.call_args_list] == [(997,), (302,), (301,)]
+
+
+def test_mcp_session_cleanup_helpers():
+    """Session queue signaling, expiry logging error handling, and cleanup loop exit cleanly."""
+    import queue as _queue
+
+    q_full = _queue.Queue(maxsize=1)
+    q_full.put_nowait("item")
+    with patch.object(q_full, "get_nowait", side_effect=_queue.Empty):
+        mcp_endpoint._signal_session_closed(q_full)
+    assert q_full.qsize() == 1
+    with patch("api_server.mcp_endpoint.mylog", side_effect=RuntimeError("log fail")) as mock_log:
+        mcp_endpoint._log_evicted_sessions(["sid1"])
+    mock_log.assert_called_once()
+    with patch("api_server.mcp_endpoint._cleanup_stop_event") as stop_ev, \
+         patch("api_server.mcp_endpoint._evict_expired_sessions_locked", side_effect=RuntimeError("evict boom")) as mock_evict:
+        stop_ev.is_set.side_effect = [False, True, True]
+        mcp_endpoint._cleanup_sessions()
+    mock_evict.assert_called_once()
+
+
+def test_mcp_llms_txt_compatibility_notes_and_size_bounds(client, api_token):
+    """netalertx://llms.txt includes client config/YAML notes, 24 doc links, and stays compact."""
+    from pathlib import Path as _Path
+
+    raw_text = (_Path(__file__).resolve().parents[2] / "front" / "llms.txt").read_text(encoding="utf-8")
+    assert len(raw_text.splitlines()) <= 65
+    assert len(raw_text.encode("utf-8")) < 5000
+    res = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 405, "method": "resources/read", "params": {"uri": "netalertx://llms.txt"}},
+        headers={**auth_headers(api_token), "Host": "192.168.1.50:20212"},
+    )
+    assert res.status_code == 200
+    text = res.get_json()["result"]["contents"][0]["text"]
+    assert "http://192.168.1.50:20212/mcp" in text
+    assert "<HOST>:<GRAPHQL_PORT>" not in text
+    assert '"serverUrl"' in text
+    assert '"type": "http"' in text
+    assert "loopback" in text.lower() and "lan ip" in text.lower()
+    assert "items: []" in text
+    assert text.count("https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/") == 24
+    assert len(text.splitlines()) <= 65
+    assert len(text.encode("utf-8")) < 5000

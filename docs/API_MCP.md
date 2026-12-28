@@ -48,13 +48,15 @@ All tools return Compact YAML payloads and support `MCP_DISABLED_TOOLS` filterin
 
 - **Resources (`resources/list`, `resources/read`):**
   - `netalertx://llms.txt`: Categorized Markdown documentation index (`front/llms.txt`).
-  - `netalertx://logs/<file>` and `netalertx://logs/plugins/<file>`: Last 500 lines of log files inside `NETALERTX_LOG`, with path-traversal protection and `redact_secrets()` scrubbing.
+  - `netalertx://logs/<file>` and `netalertx://logs/plugins/<file>`: Last 500 lines of regular log files inside `NETALERTX_LOG`, with descriptor-relative symlink-safe validation (`dir_fd` + `O_DIRECTORY` + `O_NOFOLLOW` + `O_CLOEXEC` + `O_NONBLOCK` + `stat.S_ISREG`) and per-line ANSI-stripping before `redact_secrets()` scrubbing.
 - **Prompts (`prompts/list`, `prompts/get`):**
   - `analyze_network_health`: Guides the client through `network_overview`, `investigate_events`, and `devices`.
   - `investigate_device`: Guides inspection of a specific `device_identifier` using `devices`, `investigate_events`, and `network_probe`.
   - `troubleshoot_connectivity`: Guides `network_probe` (`traceroute`), `devices`, and `investigate_events` for a `target_ip`.
 
 ## Client Configuration Example
+
+Some MCP clients use `"type": "http"` instead of `"type": "streamable-http"`, or `"serverUrl"` instead of `"url"`. Over loopback (`127.0.0.1`/`localhost`), use the host LAN IP or proxy hostname for remote clients. Tool responses use Compact YAML where empty scalars/dicts (`""`, `null`, `{}`) are pruned while result-list containers (`items: []`) are preserved.
 
 ```json
 {
