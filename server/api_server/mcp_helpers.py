@@ -40,10 +40,21 @@ _QUERY_CRED_RE = re.compile(
 _NOTIFY_URI_RE = re.compile(r"((?:tgram|discord|slack)://)[^\s\"'<>)\],;]+", re.IGNORECASE)
 _TELEGRAM_BOT_RE = re.compile(r"(https?://api\.telegram\.org/bot)[^\s/\"'<>)\],;]+", re.IGNORECASE)
 _AUTH_HDR_RE = re.compile(r"\b(Bearer|Basic)\s+([^\s\"'<>)\],;]+)", re.IGNORECASE)
+_SECRET_KEY_NAME = (
+    r"""(?:[A-Za-z0-9_]*(?:_PASS(?:WORD|WD)?|_PWD|_TOKEN|_SECRET|_KEY|APIKEY|SHA256|WEBHOOK(?:_URL)?"""
+    r"""|COOKIE|BEARER|CUSTOM_HEADERS|URL_QUERY_STRING|COMMUNITY)[A-Za-z0-9_]*"""
+    r"""|TELEGRAM_URL|APPRISE_URL|DDNS_UPDATE_URL|NTFY_TOPIC"""
+    r"""|PASS(?:WORD|WD|PHRASE)?|PWD|SETPWD|TOKEN|ACCESS_?TOKEN|REFRESH_?TOKEN|AUTH_?TOKEN"""
+    r"""|SECRET|CLIENT_?SECRET|API_?KEY|PRIVATE_?KEY|USER_?KEY|ENCRYPTION_?KEY"""
+    r"""|WEBHOOK|BEARER|COOKIE|COMMUNITY)"""
+)
 _ASSIGN_SECRET_RE = re.compile(
-    r"""(?<![A-Za-z0-9_])(["']?(?:[A-Za-z0-9_]*(?:_PASS|_TOKEN|_SECRET|_KEY|SHA256|WEBHOOK_URL)[A-Za-z0-9_]*"""
-    r"""|PASS(?:WORD|WD)?|TOKEN|SECRET|API_?KEY|AUTH_TOKEN|ACCESS_TOKEN|PRIVATE_KEY|CLIENT_SECRET|API_TOKEN)\b["']?\s*[:=]\s*)"""
+    r"""(?<![A-Za-z0-9_])(["']?""" + _SECRET_KEY_NAME + r"""\b["']?[ \t]*[:=][ \t]*)"""
     r"""(?:"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'|[^"'\s,}&;\])]+)""",
+    re.IGNORECASE,
+)
+_WITH_VALUE_SECRET_RE = re.compile(
+    r"""(?<![A-Za-z0-9_])(["']?""" + _SECRET_KEY_NAME + r"""["']?[ \t]+with[ \t]+value[ \t]*[:=][ \t]*)([^\r\n]+)""",
     re.IGNORECASE,
 )
 
@@ -186,6 +197,7 @@ def redact_secrets(text: Any) -> str:
     s = _NOTIFY_URI_RE.sub(r"\1<redacted>", s)
     s = _TELEGRAM_BOT_RE.sub(r"\1<redacted>", s)
     s = _AUTH_HDR_RE.sub(r"\1 <redacted>", s)
+    s = _WITH_VALUE_SECRET_RE.sub(r"\1<redacted>", s)
     return _ASSIGN_SECRET_RE.sub(_redact_assign, s)
 
 

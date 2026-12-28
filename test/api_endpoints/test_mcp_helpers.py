@@ -226,6 +226,39 @@ class TestRedactSecrets:
         )
         assert redact_secrets(strip_ansi("API_TOKEN=\x1b[32mtok_demo_123\x1b[0m")) == "API_TOKEN=<redacted>"
 
+    def test_redacts_with_value_override_and_plugin_option_logs(self):
+        # Real initialise.py:720 override lines (incl. spaces, SYNC_encryption_key, TELEGRAM_URL)
+        assert redact_secrets("15:03:42 [Config] Setting override API_TOKEN with value: tok_demo_99") == (
+            "15:03:42 [Config] Setting override API_TOKEN with value: <redacted>"
+        )
+        assert redact_secrets("15:03:42 [Config] Setting override SYNC_encryption_key with value: enc key demo") == (
+            "15:03:42 [Config] Setting override SYNC_encryption_key with value: <redacted>"
+        )
+        assert redact_secrets("15:03:42 [Config] Setting override TELEGRAM_URL with value: 123456:tok_demo_bot") == (
+            "15:03:42 [Config] Setting override TELEGRAM_URL with value: <redacted>"
+        )
+        # Real omada_sdn_openapi/script.py:312,333 lines (quoted key + multi-word + AccessToken=)
+        assert redact_secrets("Initialized option 'password' with value: 'demo phrase val'") == (
+            "Initialized option 'password' with value: <redacted>"
+        )
+        assert redact_secrets('Initialized option "client_secret" with value: cs_demo_123') == (
+            'Initialized option "client_secret" with value: <redacted>'
+        )
+        assert redact_secrets("Generated headers: {'Authorization': 'AccessToken=omada_demo_99'}") == (
+            "Generated headers: {'Authorization': 'AccessToken=<redacted>'}"
+        )
+        # Multiline buffer: scrubs only the secret line and leaves non-secret lines untouched
+        multi = (
+            "15:03:42 [Config] Setting override SMTP_PASS with value: pw_demo_99\n"
+            "15:03:42 [Config] Setting override SCAN_SUBNETS with value: ['192.168.1.0/24']\n"
+            "15:03:42 [Plugin utils]  display_name :  Set password"
+        )
+        assert redact_secrets(multi) == (
+            "15:03:42 [Config] Setting override SMTP_PASS with value: <redacted>\n"
+            "15:03:42 [Config] Setting override SCAN_SUBNETS with value: ['192.168.1.0/24']\n"
+            "15:03:42 [Plugin utils]  display_name :  Set password"
+        )
+
 
 class TestResolveDevice:
     def _repo(self):
