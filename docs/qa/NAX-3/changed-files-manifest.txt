@@ -8,3 +8,4 @@ b7f6fded8dad4958d7461dfe19a784b7f0b2cdef717b063abc55b67143f78f3a  server/api_ser
 a4b0de3ddb4b1c7ebcd672f6804d6ecc538037a782c46e16a17394501829ce2c  docs/qa/NAX-3/api-specialist-review.md
 776a582d06bd15aa84e9af9e6c3f8ac5f8a7f38d330aa7ed4099fa5bf1eaa46a  docs/qa/NAX-3/ui-specialist-review.md
 2bc6317f31b730480649dad0af6de0b986092571b90677c2bf4e019c946c9aaf  docs/qa/NAX-3/message-to-reality-checker.md
+716cd71ac82ddf3a4aa1eb6dc5f4fef7af4d4420c2794f84964d12f37f9c73d6  docs/qa/NAX-3/reality-checker-report.md
