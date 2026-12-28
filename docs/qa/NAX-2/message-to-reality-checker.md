@@ -1,27 +1,24 @@
-# NAX-2 Reality Checker Proof Packet (v3)
+# NAX-2 Reality Checker Proof Packet
 
-## Requirement-to-File/Line Map (`server/api_server/mcp_adapter.py`, 866 lines)
+## Ticket Summary
+**NAX-2:** `[MCP-02] Lean 7-Tool In-Process McpSurfaceAdapter & Line-Targeted app.conf Settings Patcher (<6KB Schema)`
 
-- `ToolNotFoundError` & `PURGE_STORE`: lines 54-58
-- `_TOOLS_SPEC` (7 allowlisted intent tools, `< 6000 B` compact wire JSON): lines 100-170
-- `_call_endpoint` (lightweight Flask app_context wrapper + response unwrap): lines 185-197
-- `_jail_log_path` (realpath prefix jail for `.log` files): lines 230-237
-- `_strip_device` (strips `devGUID`, `devIcon`, `devCustomProps`, `devChildrenDynamic`, `devChildrenNicsDynamic`, `id`, `title`, `favorite`, `*Source` across all LODs): lines 252-270
-- `_is_secret_setting` & `_format_setting_literal` & `_verify_conf_ast`: lines 273-328
-- `_unwrap_named_totals` & `_unwrap_events_totals`: lines 331-341
-- `McpSurfaceAdapter.list_tools`: lines 347-357
-- `McpSurfaceAdapter.call_tool` (allowlist, `ToolNotFoundError`, `is_tool_disabled`, `redact_secrets` + `_PATH_RE` scrubbing error boundary): lines 359-372
-- `network_overview` handler: lines 374-389
-- `devices` handler (correlated single-target inspect + fail-closed filtered list): lines 391-470
-- `manage_device` handler (read-merge-patch, unlock-before-update, `LOCKED` skip, `FIELD_SOURCE_MAP` `*Source="USER"`, self-parenting guard, WoL, `create_new`, `< 120 B` ack): lines 472-562
-- `network_probe` handler (`ipaddress` validation on resolved IPs, `LOADED_PLUGINS` check, `timeNowUTC` + `updateState`): lines 564-636
-- `investigate_events` handler (`hours` cutoff, bounded `sessions` dict/list, `down_alerts` `mac` filter, `log_not_found`, jailed log tail): lines 638-692
-- `manage_settings` handler (`NETALERTX_CONFIG`/`NETALERTX_API`, `__metadata`/nested `readonly` exclusion, `_IMMUTABLE_KEYS`, `fcntl.flock`, AST `lineno..end_lineno` replacement, atomic `os.replace`): lines 694-801
-- `purge_records` handler (two-stage `PURGE_STORE` HMAC challenge/confirm + umbrella legacy disablement): lines 803-863
-- `MCP_ADAPTER = McpSurfaceAdapter()`: line 866
+## Requirement-to-File & 1-Indexed Line Mapping
 
-## Verification Evidence
+1. **Allowlist Registry & Boundary Hygiene (`server/api_server/mcp_adapter.py`, 901 lines)**
+   - `ToolNotFoundError` (`lines 54-55`), `_TOOLS_SPEC` (`lines 101-171`), `McpSurfaceAdapter` (`lines 358-898`), and `MCP_ADAPTER` singleton (`line 901`).
+   - `list_tools(base_url: str = "")` (`lines 361-371`): Returns strictly the 7 allowlisted intent tools (omitting tools disabled via `is_tool_disabled`), appends `Docs: netalertx://llms.txt | REST OpenAPI: {base_url.rstrip('/')}/openapi.json` to `network_overview`, and measures `3,976 B` compact JSON (`< 6,000 B`).
+   - `call_tool(name, arguments, session_key="stateless")` (`lines 373-386`): Raises `ToolNotFoundError` on all unbound routes (`dbquery_*`, `get_setting`, `login`, `check_auth`, `graphql_query`, `sync_data_*`, `import_devices`, `delete_devices`, `delete_all_events`), honors `is_tool_disabled()` on intent names and mapped legacy `operation_id`s, and scrubs uncaught exceptions via `redact_secrets()` and `_PATH_RE` (`line 76`).
+   - Endpoint & DB error propagation: `_call_endpoint` and `_reply_endpoint` (`lines 186-205`) surface HTTP `>= 400` and `{"success": False}` payloads as `isError=True`; `_check_db_res` (`lines 208-211`) fails closed on `{"success": False}` DB mutation results.
 
-- Unit tests: `docs/qa/NAX-2/unit-test-results.txt` (10 passed, 0 warnings under `-W error`, 95.78% coverage on `api_server.mcp_adapter`)
-- Build & lint: `docs/qa/NAX-2/build-check.txt` (`py_compile: OK`, `flake8` `EXIT 0`)
-- UI review: `docs/qa/NAX-2/ui-specialist-review.md` (`N/A - Non-UI Ticket`)
+2. **The 7 In-Process Intent Handlers (`server/api_server/mcp_adapter.py`)**
+   - `network_overview` (`_handle_network_overview`, `lines 388-403`; `_unwrap_named_totals` & `_unwrap_event_totals`, `lines 345-355`): Unwraps `DeviceInstance().getNamedTotals()` (`db_helper.json_obj`) and 6-item `EventInstance().getEventsTotals("7 days")`, summarizes top-5 `down`/`new` devices, and includes `get_health_status()`, `app_state.json`, `UserEventsQueueInstance().read_log()`, `LOADED_PLUGINS`, and distinct `groups`/`locations`/`types`.
+   - `devices` (`_handle_devices`, `lines 405-484`; `_strip_device` & `_project_device`, `lines 266-284`): Strips `devGUID`, base64 `devIcon`, `devCustomProps`, `devChildrenDynamic`, `devChildrenNicsDynamic`, `id`, `title`, `favorite`, and `*Source` across all LODs. Single-target mode defaults `lod="standard"`, normalizes lowercase `getAllByMacs()` keys for parent hydration (`lines 431-433`), correlates `getOpenPorts(mac)`, compact `children`, and 5 compact `recent_events` (`eveIp` at `line 443`, `< 1,500 B` on a 10-child switch with a 4KB base64 SVG icon). List mode clamps `limit` `1..100`, supports `query="help"`, and fails closed (`count: 0` + `valid_choices`) on unknown `group`/`location`/`parent`.
+   - `manage_device` (`_handle_manage_device`, `lines 486-582`): Enforces `allow_latest=False`, blocks `devIcon`/`devCustomProps`, validates/applies `unlock_fields` before updates and `lock_fields` after updates, skips remaining `LOCKED` columns (`skipped_locked`), rejects self-parenting cycles, sanitizes strings via `clean_text()`, sets `*Source = "USER"`, checks all DB and `wakeonlan` return values (`lines 518-519, 528-529, 557-561, 565-566, 577-581`), and returns a `< 120 B` Compact YAML ack.
+   - `network_probe` (`_handle_network_probe`, `lines 584-656`): Supports all 9 actions, validates both direct and device-resolved IPs through `ipaddress.ip_address()` rejecting unspecified/CLI-flag values, checks `plugin` against `LOADED_PLUGINS`, propagates HTTP `>= 400` / `{"success": False}` errors (`lines 626-632`), reports `scan_status`, and writes canonical `timeNowUTC(as_string=False)` ISO-8601 `pause_until` / `""` state transitions.
+   - `investigate_events` (`_handle_investigate_events`, `lines 658-714`; `_jail_log_path`, `lines 244-251`): Strictly non-destructive (`events`, `down_alerts`, `sessions`, `notifications`, `mark_read`, `logs`), applies UTC `hours` cutoffs, normalizes lowercase `getAllByMacs()` keys for mixed-case `eveMac` hydration (`lines 686-689`), slices `get_sessions` `sessions[:limit]`, and enforces `os.path.realpath` `.log` jailing (`<= 200` lines) scrubbed via `redact_secrets()`.
+   - `manage_settings` (`_handle_manage_settings`, `lines 716-827`; `_is_secret_setting`, `_format_setting_literal`, `_verify_conf_ast`, `lines 287-342`): Honors `NETALERTX_CONFIG`/`NETALERTX_API`, excludes `__metadata` rows, redacts secret values to `"<redacted>"`, blocks unknown keys, `_IMMUTABLE_KEYS`, `_IMMUTABLE_PREFIXES`, secrets, nested `readonly` settings, `setOverriddenByEnv == 1`, and PR #1946 invalid/empty/boolean numeric values, catches pre-existing `app.conf` `SyntaxError` as `corrupt_config` (`lines 786-789`), escapes `'` as `{s-quote}`, replaces AST spans under `fcntl.flock`, verifies via `_verify_conf_ast()`, writes `.bak`, `os.replace()`s atomically, calls `write_notification`, and round-trips cleanly via `initialise.read_config_file()`.
+   - `purge_records` (`_handle_purge_records`, `lines 829-898`; `PURGE_STORE`, `line 58`; `_CLEANABLE_LOGS`, `line 67`): 2-stage session-bound HMAC handshake (`allow_latest=False` on device targets), enforces `_CLEANABLE_LOGS` blocking `stderr.log` at `stage="request"` (`lines 862-868`), honors `MCP_DISABLED_TOOLS`, and surfaces any deletion or `clean_log` failure as `isError=True` (`lines 879-898`).
+
+3. **Unit Test Suite (`test/api_endpoints/test_mcp_adapter.py`, lines 1-576)**
+   - 11 test suites (`95.18%` coverage on `server/api_server/mcp_adapter.py`, `0` failures, `0` warnings under `-W error`), including `test_r2_regression_fixes` (`lines 496-576`) covering all 4 Revision 2 adversarial findings.

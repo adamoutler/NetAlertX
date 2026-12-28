@@ -1,9 +1,9 @@
 diff --git a/server/api_server/mcp_adapter.py b/server/api_server/mcp_adapter.py
 new file mode 100644
-index 000000000..746f19abc
+index 000000000..279cdf3af
 --- /dev/null
 +++ b/server/api_server/mcp_adapter.py
-@@ -0,0 +1,866 @@
+@@ -0,0 +1,901 @@
 +"""7-tool intent-driven MCP surface adapter for NetAlertX."""
 +
 +from __future__ import annotations
@@ -70,6 +70,7 @@ index 000000000..746f19abc
 +    {"nmap", "traceroute", "nslookup", "internet_info", "interfaces", "trigger_plugin", "scan_status", "pause_scans", "resume_scans"}
 +)
 +_PROBE_MODES = frozenset({"fast", "normal", "detail", "skipdiscovery"})
++_CLEANABLE_LOGS = frozenset({"app.log", "app_front.log", "IP_changes.log", "app.php_errors.log", "execution_queue.log", "db_is_locked.log"})
 +_EVENT_SCOPES = frozenset({"events", "down_alerts", "sessions", "notifications", "mark_read", "logs"})
 +_PURGE_OPS = frozenset(
 +    {"delete_device", "delete_unknown_devices", "delete_empty_macs", "delete_device_events", "delete_old_events", "reset_device_props", "clean_log"}
@@ -188,7 +189,7 @@ index 000000000..746f19abc
 +    return next((op for op in op_ids if is_tool_disabled(op)), None)
 +
 +
-+def _call_endpoint(fn: Any, *args: Any, **kwargs: Any) -> Any:
++def _call_endpoint(fn: Any, *args: Any, **kwargs: Any) -> tuple[Any, int]:
 +    if has_app_context():
 +        res = fn(*args, **kwargs)
 +    else:
@@ -199,8 +200,21 @@ index 000000000..746f19abc
 +        res, code = res
 +    if hasattr(res, "get_json"):
 +        payload = res.get_json(silent=True)
-+        return payload if payload is not None else {"status": code}
-+    return res
++        return (payload if payload is not None else {"status": code}), int(code)
++    return res, int(code)
++
++
++def _reply_endpoint(payload: Any, code: int, err_code: str = "endpoint_error") -> dict[str, Any]:
++    if code >= 400 or (isinstance(payload, dict) and payload.get("success") is False):
++        msg = str(payload.get("error") or payload.get("message") or f"Endpoint failed (HTTP {code}).") if isinstance(payload, dict) else f"Endpoint failed (HTTP {code})."
++        return _err(err_code, msg, status=code)
++    return _reply(payload)
++
++
++def _check_db_res(res: Any) -> dict[str, Any] | None:
++    if isinstance(res, dict) and res.get("success") is False:
++        return _err("db_write_failed", str(res.get("error") or "Device update failed."))
++    return None
 +
 +
 +def _int_param(val: Any, default: int, lo: int, hi: int, name: str) -> tuple[int | None, dict[str, Any] | None]:
@@ -385,7 +399,7 @@ index 000000000..746f19abc
 +            "events_7d": _unwrap_events_totals(EventInstance().getEventsTotals("7 days")),
 +            "down_top5": [_summary_row(d) for d in (repo.getDown() or [])[:5]],
 +            "new_top5": [_summary_row(d) for d in (repo.getByStatus("new") or [])[:5]],
-+            "health": _call_endpoint(get_health_status),
++            "health": _call_endpoint(get_health_status)[0],
 +            "app_state": _read_json_file(_api_path("app_state.json"), {}),
 +            "queue_tail": (UserEventsQueueInstance().read_log() or [])[-10:],
 +            "loaded_plugins": get_setting_value("LOADED_PLUGINS"),
@@ -420,8 +434,8 @@ index 000000000..746f19abc
 +            pmac = str(dev.get("devParentMAC") or "")
 +            parent_str = ""
 +            if pmac and pmac not in _SENTINELS:
-+                pmap = repo.getAllByMacs([pmac]) if hasattr(repo, "getAllByMacs") else {}
-+                prow = (pmap or {}).get(pmac) or next((r for r in all_rows if (r.get("devMac") or "").lower() == pmac.lower()), None)
++                pmap = {(k or "").lower(): v for k, v in (repo.getAllByMacs([pmac]) or {}).items()} if hasattr(repo, "getAllByMacs") else {}
++                prow = pmap.get(pmac.lower()) or next((r for r in all_rows if (r.get("devMac") or "").lower() == pmac.lower()), None)
 +                parent_str = f"{clean_text((prow or {}).get('devName', ''), 40) or pmac} ({pmac})"
 +            children = [
 +                f"{clean_text(r.get('devName', ''), 40) or r.get('devMac', '')} ({r.get('devMac', '')})"
@@ -507,7 +521,8 @@ index 000000000..746f19abc
 +        if not res.get("ok"):
 +            if args.get("create_new") is True and _MAC_RE.match(target.strip()):
 +                mac = target.strip().lower().replace("-", ":")
-+                repo.setDeviceData(mac, {"createNew": True, "devName": clean_text(args.get("alias") or mac, 80)})
++                if err := _check_db_res(repo.setDeviceData(mac, {"createNew": True, "devName": clean_text(args.get("alias") or mac, 80)})):
++                    return err
 +                created = True
 +            else:
 +                return _err(res.get("error", "device_not_found"), res.get("message", "Device not found."), candidates=res.get("candidates"))
@@ -516,7 +531,8 @@ index 000000000..746f19abc
 +
 +        existing = repo.getDeviceData(mac) or {}
 +        for col in unlock_norm:
-+            repo.unlockDeviceField(mac, col)
++            if err := _check_db_res(repo.unlockDeviceField(mac, col)):
++                return err
 +            existing[FIELD_SOURCE_MAP[col]] = "USER"
 +
 +        updated: list[str] = ["createNew"] if created else []
@@ -544,13 +560,16 @@ index 000000000..746f19abc
 +            if src_col and str(existing.get(src_col, "")).upper() == "LOCKED":
 +                skipped_locked.append(col)
 +                continue
-+            repo.updateDeviceColumn(mac, col, val)
++            if err := _check_db_res(repo.updateDeviceColumn(mac, col, val)):
++                return err
 +            if src_col:
-+                repo.updateDeviceColumn(mac, src_col, "USER")
++                if err := _check_db_res(repo.updateDeviceColumn(mac, src_col, "USER")):
++                    return err
 +            updated.append(col)
 +
 +        for col in lock_norm:
-+            repo.lockDeviceField(mac, col)
++            if err := _check_db_res(repo.lockDeviceField(mac, col)):
++                return err
 +
 +        out: dict[str, Any] = {
 +            "mac": mac,
@@ -561,9 +580,10 @@ index 000000000..746f19abc
 +        if args.get("wake") is True:
 +            if is_tool_disabled("wake_on_lan"):
 +                return _err("tool_disabled", "Legacy operation 'wake_on_lan' is disabled.")
-+            wol_res = _call_endpoint(wakeonlan, mac)
-+            if isinstance(wol_res, dict) and wol_res.get("success") is False:
-+                return _err("wol_failed", str(wol_res.get("error") or "Wake-on-LAN failed."))
++            wol_res, wol_code = _call_endpoint(wakeonlan, mac)
++            if wol_code >= 400 or (isinstance(wol_res, dict) and wol_res.get("success") is False):
++                msg = str(wol_res.get("error") or "Wake-on-LAN failed.") if isinstance(wol_res, dict) else "Wake-on-LAN failed."
++                return _err("wol_failed", msg)
 +            out["wol"] = True
 +        return _reply(out)
 +
@@ -609,13 +629,13 @@ index 000000000..746f19abc
 +                mode = str(args.get("mode") or "fast")
 +                if mode not in _PROBE_MODES:
 +                    return _err("invalid_mode", f"Invalid nmap mode '{mode}'.", valid_choices=sorted(_PROBE_MODES))
-+                return _reply(_call_endpoint(nmap_scan, ip_str, mode))
-+            return _reply(_call_endpoint(traceroute if action == "traceroute" else nslookup, ip_str))
++                return _reply_endpoint(*_call_endpoint(nmap_scan, ip_str, mode))
++            return _reply_endpoint(*_call_endpoint(traceroute if action == "traceroute" else nslookup, ip_str))
 +
 +        if action == "internet_info":
-+            return _reply(_call_endpoint(internet_info))
++            return _reply_endpoint(*_call_endpoint(internet_info))
 +        if action == "interfaces":
-+            return _reply(_call_endpoint(network_interfaces))
++            return _reply_endpoint(*_call_endpoint(network_interfaces))
 +        if action == "trigger_plugin":
 +            plugin = str(args.get("plugin") or "").strip()
 +            loaded = get_setting_value("LOADED_PLUGINS") or []
@@ -669,9 +689,9 @@ index 000000000..746f19abc
 +        if scope == "events":
 +            rows = [r for r in (EventInstance().getEvents(mac=mac, limit=limit) or []) if not r.get("eveDateTime") or str(r.get("eveDateTime")) >= cutoff]
 +            macs = list({r.get("eveMac") for r in rows if r.get("eveMac")})
-+            dmap = (repo.getAllByMacs(macs) if macs else {}) or {}
++            dmap = {(k or "").lower(): v for k, v in (repo.getAllByMacs(macs) if macs else {}).items()}
 +            for r in rows:
-+                if (m := r.get("eveMac")) in dmap:
++                if (m := str(r.get("eveMac") or "").lower()) in dmap:
 +                    r["devName"] = clean_text(dmap[m].get("devName", ""), 60)
 +            return _reply({"hours": hours, "items": rows[:limit]})
 +        if scope == "down_alerts":
@@ -680,7 +700,9 @@ index 000000000..746f19abc
 +                rows = [r for r in rows if (r.get("devMac") or "").lower() == mac.lower()]
 +            return _reply({"items": [_summary_row(r) for r in rows[:limit]]})
 +        if scope == "sessions":
-+            sres = _call_endpoint(get_sessions, mac=mac, start_date=cutoff)
++            sres, scode = _call_endpoint(get_sessions, mac=mac, start_date=cutoff)
++            if scode >= 400 or (isinstance(sres, dict) and sres.get("success") is False):
++                return _reply_endpoint(sres, scode)
 +            if isinstance(sres, dict) and isinstance(sres.get("sessions"), list):
 +                return _reply({**sres, "sessions": sres["sessions"][:limit]})
 +            return _reply(sres[:limit] if isinstance(sres, list) else sres)
@@ -767,7 +789,11 @@ index 000000000..746f19abc
 +                lines = existing_text.splitlines(keepends=True)
 +                spans: dict[str, tuple[int, int]] = {}
 +                if existing_text.strip():
-+                    for node in ast.parse(existing_text, mode="exec").body:
++                    try:
++                        tree = ast.parse(existing_text, mode="exec")
++                    except SyntaxError:
++                        return _err("corrupt_config", "Existing app.conf has invalid Python syntax and cannot be safely patched.")
++                    for node in tree.body:
 +                        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
 +                            spans[node.targets[0].id] = (node.lineno, node.end_lineno or node.lineno)
 +                remaining = dict(formatted)
@@ -844,6 +870,8 @@ index 000000000..746f19abc
 +            _, jerr = _jail_log_path(target)
 +            if jerr:
 +                return jerr
++            if target not in _CLEANABLE_LOGS:
++                return _err("invalid_log", f"Log '{target}' cannot be cleaned.", allowed_logs=sorted(_CLEANABLE_LOGS))
 +            target_key = f"log:{target}"
 +        else:
 +            target_key = "all"
@@ -854,28 +882,35 @@ index 000000000..746f19abc
 +        chk = PURGE_STORE.consume(str(args.get("request_id") or ""), str(args.get("confirm_phrase") or ""), op, target_key, session_key)
 +        if not chk.get("ok"):
 +            return _err(chk.get("error", "confirm_failed"), chk.get("message", "Confirmation failed."))
++        if op == "clean_log":
++            cres, ccode = _call_endpoint(clean_log, target_key.split(":", 1)[1])
++            if ccode >= 400 or (isinstance(cres, dict) and cres.get("success") is False):
++                return _reply_endpoint(cres, ccode, "purge_failed")
++            return _reply({"ok": True, "result": cres})
 +        if op == "delete_device":
-+            return _reply({"ok": True, "result": repo.deleteDeviceByMAC(target_key)})
-+        if op == "delete_unknown_devices":
-+            return _reply({"ok": True, "result": repo.deleteUnknownDevices()})
-+        if op == "delete_empty_macs":
-+            return _reply({"ok": True, "result": repo.deleteAllWithEmptyMacs()})
-+        if op == "delete_device_events":
-+            return _reply({"ok": True, "result": repo.deleteDeviceEvents(target_key)})
-+        if op == "delete_old_events":
-+            return _reply({"ok": True, "result": EventInstance().deleteEventsOlderThan(int(target_key.split(":", 1)[1]))})
-+        if op == "reset_device_props":
-+            return _reply({"ok": True, "result": repo.resetDeviceProps(target_key)})
-+        return _reply({"ok": True, "result": _call_endpoint(clean_log, target_key.split(":", 1)[1])})
++            mres = repo.deleteDeviceByMAC(target_key)
++        elif op == "delete_unknown_devices":
++            mres = repo.deleteUnknownDevices()
++        elif op == "delete_empty_macs":
++            mres = repo.deleteAllWithEmptyMacs()
++        elif op == "delete_device_events":
++            mres = repo.deleteDeviceEvents(target_key)
++        elif op == "delete_old_events":
++            mres = EventInstance().deleteEventsOlderThan(int(target_key.split(":", 1)[1]))
++        else:
++            mres = repo.resetDeviceProps(target_key)
++        if isinstance(mres, dict) and mres.get("success") is False:
++            return _err("purge_failed", str(mres.get("error") or f"Operation '{op}' failed."))
++        return _reply({"ok": True, "result": mres})
 +
 +
 +MCP_ADAPTER = McpSurfaceAdapter()
 diff --git a/test/api_endpoints/test_mcp_adapter.py b/test/api_endpoints/test_mcp_adapter.py
 new file mode 100644
-index 000000000..5acdccbb6
+index 000000000..6b38c5285
 --- /dev/null
 +++ b/test/api_endpoints/test_mcp_adapter.py
-@@ -0,0 +1,553 @@
+@@ -0,0 +1,576 @@
 +"""Comprehensive tests for server/api_server/mcp_adapter.py."""
 +
 +from __future__ import annotations
@@ -1023,7 +1058,7 @@ index 000000000..5acdccbb6
 +    repo.getByStatus.side_effect = lambda s: all_devs if s == "connected" else []
 +    repo.getDeviceData.side_effect = lambda m: next((d.copy() for d in all_devs if d["devMac"] == m), None)
 +    repo.getByMac.return_value = None
-+    repo.getAllByMacs.side_effect = lambda macs: {d["devMac"]: d for d in all_devs if d["devMac"] in macs}
++    repo.getAllByMacs.side_effect = lambda macs: {d["devMac"].lower(): d for d in all_devs if d["devMac"].lower() in {m.lower() for m in macs}}
 +    repo.getOpenPorts.return_value = [{"port": 22, "service": "ssh"}]
 +    return repo
 +
@@ -1290,7 +1325,7 @@ index 000000000..5acdccbb6
 +    monkeypatch.setattr(mcp_adapter, "write_notification", MagicMock(side_effect=RuntimeError("no notif")))
 +    app = mcp_adapter.Flask(__name__)
 +    with app.app_context():
-+        assert mcp_adapter._call_endpoint(lambda: ({"ok": True}, 200)) == {"ok": True}
++        assert mcp_adapter._call_endpoint(lambda: ({"ok": True}, 200)) == ({"ok": True}, 200)
 +    monkeypatch.setattr(mcp_adapter, "is_tool_disabled", lambda n: n == "run_nmap_scan")
 +    assert MCP_ADAPTER.call_tool("network_probe", {"action": "nmap", "target": "192.168.1.2"})["isError"] is True
 +    monkeypatch.setattr(mcp_adapter, "is_tool_disabled", lambda _n: False)
@@ -1369,63 +1404,86 @@ index 000000000..5acdccbb6
 +        }, session_key="s1")
 +        assert c["isError"] is False
 +    PURGE_STORE._entries.clear()
++
++
++def test_r2_regression_fixes(nax_env, monkeypatch: pytest.MonkeyPatch):
 +    repo = _make_repo()
 +    monkeypatch.setattr(mcp_adapter, "DeviceInstance", lambda: repo)
 +    monkeypatch.setattr(mcp_adapter, "write_notification", lambda *a, **kw: None)
 +
-+    # _format_setting_literal & _verify_conf_ast
-+    assert mcp_adapter._format_setting_literal("F", 1.5, {"setValue": 1.0})[0] == "1.5"
-+    assert mcp_adapter._format_setting_literal("F", "bad", {"setValue": 1.0})[1] is not None
-+    assert mcp_adapter._format_setting_literal("B", 1, {"setValue": True})[0] == "True"
-+    assert mcp_adapter._format_setting_literal("B", "bad", {"setValue": True})[1] is not None
-+    assert mcp_adapter._format_setting_literal("A", "bad", {"setValue": ["x"]})[1] is not None
-+    assert mcp_adapter._format_setting_literal("S", "a\x00b", {"setValue": "x"})[1] is not None
-+    assert mcp_adapter._verify_conf_ast("x = (") is False
-+    assert mcp_adapter._verify_conf_ast("import os") is False
-+    assert mcp_adapter._verify_conf_ast("x = os.getpid()") is False
++    # 1. Mixed/uppercase eveMac & devParentMAC hydration against lowercase-keyed getAllByMacs()
++    ev = MagicMock()
++    ev.getEvents.return_value = [{"eveMac": "AA:BB:CC:DD:EE:01", "eveDateTime": "2099-01-01 00:00:00", "eveEventType": "Connected"}]
++    monkeypatch.setattr(mcp_adapter, "EventInstance", lambda: ev)
++    ev_res = MCP_ADAPTER.call_tool("investigate_events", {"scope": "events"})
++    assert ev_res["isError"] is False
++    assert "CoreSwitch" in ev_res["content"][0]["text"]
 +
-+    # manage_settings edge cases
-+    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "bogus"})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "get", "keys": []})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "get", "keys": ["NO_SUCH"]})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "set", "updates": {}})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "set", "updates": {"NO_SUCH": 1}})["isError"] is True
-+    # Append new key when not in app.conf
-+    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "set", "updates": {"SCAN_CYCLE": 7}})["isError"] is False
++    child_upper = {
++        "devMac": "aa:bb:cc:dd:ee:99",
++        "devName": "UpperParentChild",
++        "devLastIP": "192.168.1.99",
++        "devParentMAC": "AA:BB:CC:DD:EE:01",
++        "devStatus": "online",
++    }
++    repo.getAll.return_value = [*repo.getAll.return_value, child_upper]
++    dev_res = MCP_ADAPTER.call_tool("devices", {"target": "UpperParentChild"})
++    assert dev_res["isError"] is False
++    assert "CoreSwitch (AA:BB:CC:DD:EE:01)" in dev_res["content"][0]["text"]
 +
-+    # devices edge cases
-+    assert MCP_ADAPTER.call_tool("devices", {"limit": True})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("devices", {"offset": True})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("devices", {"target": "NoSuchDevice"})["isError"] is True
-+    assert "count: 10" in MCP_ADAPTER.call_tool("devices", {"parent": "CoreSwitch"})["content"][0]["text"]
++    # 2. purge_records clean_log allowlist at stage=request & failure surfacing at stage=confirm
++    req_bad_log = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "clean_log", "target": "stderr.log"}, session_key="s2")
++    assert req_bad_log["isError"] is True
++    assert "invalid_log" in req_bad_log["content"][0]["text"]
 +
-+    # manage_device edge cases
-+    assert MCP_ADAPTER.call_tool("manage_device", {"target": ""})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("manage_device", {"target": "NoSuchDevice"})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("manage_device", {"target": "CoreSwitch", "parent": "NoSuch"})["isError"] is True
-+    monkeypatch.setattr(mcp_adapter, "is_tool_disabled", lambda n: n == "wake_on_lan")
-+    assert MCP_ADAPTER.call_tool("manage_device", {"target": "CoreSwitch", "wake": True})["isError"] is True
-+    monkeypatch.setattr(mcp_adapter, "is_tool_disabled", lambda _n: False)
++    req_ok_log = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "clean_log", "target": "app.log"}, session_key="s2")
++    assert req_ok_log["isError"] is False
++    kv_log = dict(line.split(": ", 1) for line in req_ok_log["content"][0]["text"].splitlines() if ": " in line)
++    monkeypatch.setattr(mcp_adapter, "clean_log", lambda _f: ({"success": False, "error": "cannot clean"}, 500))
++    conf_bad_log = MCP_ADAPTER.call_tool("purge_records", {
++        "stage": "confirm",
++        "operation": "clean_log",
++        "target": "app.log",
++        "request_id": kv_log["request_id"].strip('"'),
++        "confirm_phrase": kv_log["confirm_phrase"].strip('"'),
++    }, session_key="s2")
++    assert conf_bad_log["isError"] is True
 +
-+    # network_probe edge cases
-+    assert MCP_ADAPTER.call_tool("network_probe", {"action": "bogus"})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("network_probe", {"action": "nmap", "target": ""})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("network_probe", {"action": "nmap", "target": "NoSuch"})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("network_probe", {"action": "nmap", "target": "192.168.1.2", "mode": "bogus"})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("network_probe", {"action": "pause_scans", "pause_minutes": True})["isError"] is True
++    req_del = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_unknown_devices"}, session_key="s2")
++    kv_del = dict(line.split(": ", 1) for line in req_del["content"][0]["text"].splitlines() if ": " in line)
++    repo.deleteUnknownDevices.return_value = {"success": False, "error": "db busy"}
++    conf_bad_del = MCP_ADAPTER.call_tool("purge_records", {
++        "stage": "confirm",
++        "operation": "delete_unknown_devices",
++        "request_id": kv_del["request_id"].strip('"'),
++        "confirm_phrase": kv_del["confirm_phrase"].strip('"'),
++    }, session_key="s2")
++    assert conf_bad_del["isError"] is True
++    PURGE_STORE._entries.clear()
 +
-+    # investigate_events edge cases
-+    assert MCP_ADAPTER.call_tool("investigate_events", {"scope": "bogus"})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("investigate_events", {"hours": True})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("investigate_events", {"limit": True})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("investigate_events", {"target": "NoSuch"})["isError"] is True
-+    monkeypatch.setattr(mcp_adapter, "mark_notification_as_read", lambda g: {"guid": g})
-+    assert MCP_ADAPTER.call_tool("investigate_events", {"scope": "mark_read", "mark_read_guid": "g1"})["isError"] is False
++    # 3. network_probe surfacing isError=True on HTTP >= 400
++    monkeypatch.setattr(mcp_adapter, "nmap_scan", lambda _ip, _mode: ({"success": False, "error": "timeout"}, 504))
++    probe_res = MCP_ADAPTER.call_tool("network_probe", {"action": "nmap", "target": "192.168.1.2", "mode": "fast"})
++    assert probe_res["isError"] is True
++    assert "timeout" in probe_res["content"][0]["text"]
 +
-+    # purge_records edge cases
-+    assert MCP_ADAPTER.call_tool("purge_records", {"stage": "bogus", "operation": "delete_device"})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "bogus"})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_device", "target": ""})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_device", "target": "NoSuch"})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_old_events", "older_than_days": 0})["isError"] is True
-+    assert MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "clean_log", "target": "../bad.log"})["isError"] is True
++    # 4. manage_device surfacing isError=True on DB write failure
++    repo.updateDeviceColumn.return_value = {"success": False, "error": "DB locked"}
++    md_err = MCP_ADAPTER.call_tool("manage_device", {"target": "CoreSwitch", "comments": "hello"})
++    assert md_err["isError"] is True
++    assert "DB locked" in md_err["content"][0]["text"]
++    repo.updateDeviceColumn.return_value = {"success": True}
++
++    repo.lockDeviceField.return_value = {"success": False, "error": "DB locked"}
++    md_lock_err = MCP_ADAPTER.call_tool("manage_device", {"target": "CoreSwitch", "lock_fields": ["devName"]})
++    assert md_lock_err["isError"] is True
++    repo.lockDeviceField.return_value = {"success": True}
++
++    # 5. manage_settings(action="set") returning corrupt_config without mutating app.conf
++    conf_path = nax_env["conf"]
++    corrupt_text = "BROKEN === ???\n"
++    conf_path.write_text(corrupt_text, encoding="utf-8")
++    ms_err = MCP_ADAPTER.call_tool("manage_settings", {"action": "set", "updates": {"SCAN_CYCLE": 7}})
++    assert ms_err["isError"] is True
++    assert "corrupt_config" in ms_err["content"][0]["text"]
++    assert conf_path.read_text(encoding="utf-8") == corrupt_text

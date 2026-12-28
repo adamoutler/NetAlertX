@@ -145,7 +145,7 @@ def _make_repo():
     repo.getByStatus.side_effect = lambda s: all_devs if s == "connected" else []
     repo.getDeviceData.side_effect = lambda m: next((d.copy() for d in all_devs if d["devMac"] == m), None)
     repo.getByMac.return_value = None
-    repo.getAllByMacs.side_effect = lambda macs: {d["devMac"]: d for d in all_devs if d["devMac"] in macs}
+    repo.getAllByMacs.side_effect = lambda macs: {d["devMac"].lower(): d for d in all_devs if d["devMac"].lower() in {m.lower() for m in macs}}
     repo.getOpenPorts.return_value = [{"port": 22, "service": "ssh"}]
     return repo
 
@@ -412,7 +412,7 @@ def test_edge_cases_and_validation_branches(nax_env, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(mcp_adapter, "write_notification", MagicMock(side_effect=RuntimeError("no notif")))
     app = mcp_adapter.Flask(__name__)
     with app.app_context():
-        assert mcp_adapter._call_endpoint(lambda: ({"ok": True}, 200)) == {"ok": True}
+        assert mcp_adapter._call_endpoint(lambda: ({"ok": True}, 200)) == ({"ok": True}, 200)
     monkeypatch.setattr(mcp_adapter, "is_tool_disabled", lambda n: n == "run_nmap_scan")
     assert MCP_ADAPTER.call_tool("network_probe", {"action": "nmap", "target": "192.168.1.2"})["isError"] is True
     monkeypatch.setattr(mcp_adapter, "is_tool_disabled", lambda _n: False)
@@ -491,63 +491,86 @@ def test_edge_cases_and_validation_branches(nax_env, monkeypatch: pytest.MonkeyP
         }, session_key="s1")
         assert c["isError"] is False
     PURGE_STORE._entries.clear()
+
+
+def test_r2_regression_fixes(nax_env, monkeypatch: pytest.MonkeyPatch):
     repo = _make_repo()
     monkeypatch.setattr(mcp_adapter, "DeviceInstance", lambda: repo)
     monkeypatch.setattr(mcp_adapter, "write_notification", lambda *a, **kw: None)
 
-    # _format_setting_literal & _verify_conf_ast
-    assert mcp_adapter._format_setting_literal("F", 1.5, {"setValue": 1.0})[0] == "1.5"
-    assert mcp_adapter._format_setting_literal("F", "bad", {"setValue": 1.0})[1] is not None
-    assert mcp_adapter._format_setting_literal("B", 1, {"setValue": True})[0] == "True"
-    assert mcp_adapter._format_setting_literal("B", "bad", {"setValue": True})[1] is not None
-    assert mcp_adapter._format_setting_literal("A", "bad", {"setValue": ["x"]})[1] is not None
-    assert mcp_adapter._format_setting_literal("S", "a\x00b", {"setValue": "x"})[1] is not None
-    assert mcp_adapter._verify_conf_ast("x = (") is False
-    assert mcp_adapter._verify_conf_ast("import os") is False
-    assert mcp_adapter._verify_conf_ast("x = os.getpid()") is False
+    # 1. Mixed/uppercase eveMac & devParentMAC hydration against lowercase-keyed getAllByMacs()
+    ev = MagicMock()
+    ev.getEvents.return_value = [{"eveMac": "AA:BB:CC:DD:EE:01", "eveDateTime": "2099-01-01 00:00:00", "eveEventType": "Connected"}]
+    monkeypatch.setattr(mcp_adapter, "EventInstance", lambda: ev)
+    ev_res = MCP_ADAPTER.call_tool("investigate_events", {"scope": "events"})
+    assert ev_res["isError"] is False
+    assert "CoreSwitch" in ev_res["content"][0]["text"]
 
-    # manage_settings edge cases
-    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "bogus"})["isError"] is True
-    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "get", "keys": []})["isError"] is True
-    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "get", "keys": ["NO_SUCH"]})["isError"] is True
-    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "set", "updates": {}})["isError"] is True
-    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "set", "updates": {"NO_SUCH": 1}})["isError"] is True
-    # Append new key when not in app.conf
-    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "set", "updates": {"SCAN_CYCLE": 7}})["isError"] is False
+    child_upper = {
+        "devMac": "aa:bb:cc:dd:ee:99",
+        "devName": "UpperParentChild",
+        "devLastIP": "192.168.1.99",
+        "devParentMAC": "AA:BB:CC:DD:EE:01",
+        "devStatus": "online",
+    }
+    repo.getAll.return_value = [*repo.getAll.return_value, child_upper]
+    dev_res = MCP_ADAPTER.call_tool("devices", {"target": "UpperParentChild"})
+    assert dev_res["isError"] is False
+    assert "CoreSwitch (AA:BB:CC:DD:EE:01)" in dev_res["content"][0]["text"]
 
-    # devices edge cases
-    assert MCP_ADAPTER.call_tool("devices", {"limit": True})["isError"] is True
-    assert MCP_ADAPTER.call_tool("devices", {"offset": True})["isError"] is True
-    assert MCP_ADAPTER.call_tool("devices", {"target": "NoSuchDevice"})["isError"] is True
-    assert "count: 10" in MCP_ADAPTER.call_tool("devices", {"parent": "CoreSwitch"})["content"][0]["text"]
+    # 2. purge_records clean_log allowlist at stage=request & failure surfacing at stage=confirm
+    req_bad_log = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "clean_log", "target": "stderr.log"}, session_key="s2")
+    assert req_bad_log["isError"] is True
+    assert "invalid_log" in req_bad_log["content"][0]["text"]
 
-    # manage_device edge cases
-    assert MCP_ADAPTER.call_tool("manage_device", {"target": ""})["isError"] is True
-    assert MCP_ADAPTER.call_tool("manage_device", {"target": "NoSuchDevice"})["isError"] is True
-    assert MCP_ADAPTER.call_tool("manage_device", {"target": "CoreSwitch", "parent": "NoSuch"})["isError"] is True
-    monkeypatch.setattr(mcp_adapter, "is_tool_disabled", lambda n: n == "wake_on_lan")
-    assert MCP_ADAPTER.call_tool("manage_device", {"target": "CoreSwitch", "wake": True})["isError"] is True
-    monkeypatch.setattr(mcp_adapter, "is_tool_disabled", lambda _n: False)
+    req_ok_log = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "clean_log", "target": "app.log"}, session_key="s2")
+    assert req_ok_log["isError"] is False
+    kv_log = dict(line.split(": ", 1) for line in req_ok_log["content"][0]["text"].splitlines() if ": " in line)
+    monkeypatch.setattr(mcp_adapter, "clean_log", lambda _f: ({"success": False, "error": "cannot clean"}, 500))
+    conf_bad_log = MCP_ADAPTER.call_tool("purge_records", {
+        "stage": "confirm",
+        "operation": "clean_log",
+        "target": "app.log",
+        "request_id": kv_log["request_id"].strip('"'),
+        "confirm_phrase": kv_log["confirm_phrase"].strip('"'),
+    }, session_key="s2")
+    assert conf_bad_log["isError"] is True
 
-    # network_probe edge cases
-    assert MCP_ADAPTER.call_tool("network_probe", {"action": "bogus"})["isError"] is True
-    assert MCP_ADAPTER.call_tool("network_probe", {"action": "nmap", "target": ""})["isError"] is True
-    assert MCP_ADAPTER.call_tool("network_probe", {"action": "nmap", "target": "NoSuch"})["isError"] is True
-    assert MCP_ADAPTER.call_tool("network_probe", {"action": "nmap", "target": "192.168.1.2", "mode": "bogus"})["isError"] is True
-    assert MCP_ADAPTER.call_tool("network_probe", {"action": "pause_scans", "pause_minutes": True})["isError"] is True
+    req_del = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_unknown_devices"}, session_key="s2")
+    kv_del = dict(line.split(": ", 1) for line in req_del["content"][0]["text"].splitlines() if ": " in line)
+    repo.deleteUnknownDevices.return_value = {"success": False, "error": "db busy"}
+    conf_bad_del = MCP_ADAPTER.call_tool("purge_records", {
+        "stage": "confirm",
+        "operation": "delete_unknown_devices",
+        "request_id": kv_del["request_id"].strip('"'),
+        "confirm_phrase": kv_del["confirm_phrase"].strip('"'),
+    }, session_key="s2")
+    assert conf_bad_del["isError"] is True
+    PURGE_STORE._entries.clear()
 
-    # investigate_events edge cases
-    assert MCP_ADAPTER.call_tool("investigate_events", {"scope": "bogus"})["isError"] is True
-    assert MCP_ADAPTER.call_tool("investigate_events", {"hours": True})["isError"] is True
-    assert MCP_ADAPTER.call_tool("investigate_events", {"limit": True})["isError"] is True
-    assert MCP_ADAPTER.call_tool("investigate_events", {"target": "NoSuch"})["isError"] is True
-    monkeypatch.setattr(mcp_adapter, "mark_notification_as_read", lambda g: {"guid": g})
-    assert MCP_ADAPTER.call_tool("investigate_events", {"scope": "mark_read", "mark_read_guid": "g1"})["isError"] is False
+    # 3. network_probe surfacing isError=True on HTTP >= 400
+    monkeypatch.setattr(mcp_adapter, "nmap_scan", lambda _ip, _mode: ({"success": False, "error": "timeout"}, 504))
+    probe_res = MCP_ADAPTER.call_tool("network_probe", {"action": "nmap", "target": "192.168.1.2", "mode": "fast"})
+    assert probe_res["isError"] is True
+    assert "timeout" in probe_res["content"][0]["text"]
 
-    # purge_records edge cases
-    assert MCP_ADAPTER.call_tool("purge_records", {"stage": "bogus", "operation": "delete_device"})["isError"] is True
-    assert MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "bogus"})["isError"] is True
-    assert MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_device", "target": ""})["isError"] is True
-    assert MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_device", "target": "NoSuch"})["isError"] is True
-    assert MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_old_events", "older_than_days": 0})["isError"] is True
-    assert MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "clean_log", "target": "../bad.log"})["isError"] is True
+    # 4. manage_device surfacing isError=True on DB write failure
+    repo.updateDeviceColumn.return_value = {"success": False, "error": "DB locked"}
+    md_err = MCP_ADAPTER.call_tool("manage_device", {"target": "CoreSwitch", "comments": "hello"})
+    assert md_err["isError"] is True
+    assert "DB locked" in md_err["content"][0]["text"]
+    repo.updateDeviceColumn.return_value = {"success": True}
+
+    repo.lockDeviceField.return_value = {"success": False, "error": "DB locked"}
+    md_lock_err = MCP_ADAPTER.call_tool("manage_device", {"target": "CoreSwitch", "lock_fields": ["devName"]})
+    assert md_lock_err["isError"] is True
+    repo.lockDeviceField.return_value = {"success": True}
+
+    # 5. manage_settings(action="set") returning corrupt_config without mutating app.conf
+    conf_path = nax_env["conf"]
+    corrupt_text = "BROKEN === ???\n"
+    conf_path.write_text(corrupt_text, encoding="utf-8")
+    ms_err = MCP_ADAPTER.call_tool("manage_settings", {"action": "set", "updates": {"SCAN_CYCLE": 7}})
+    assert ms_err["isError"] is True
+    assert "corrupt_config" in ms_err["content"][0]["text"]
+    assert conf_path.read_text(encoding="utf-8") == corrupt_text

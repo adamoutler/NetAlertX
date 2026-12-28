@@ -3,17 +3,17 @@ platform linux -- Python 3.12.7, pytest-9.1.1, pluggy-1.7.0
 rootdir: /home/adamoutler/MeatloafBot/NetAlertX-mcp-adapter
 configfile: pyproject.toml
 plugins: cov-7.1.0, anyio-4.15.1
-collected 10 items
+collected 11 items
 
-test/api_endpoints/test_mcp_adapter.py ..........                        [100%]
+test/api_endpoints/test_mcp_adapter.py ...........                       [100%]
 
 ================================ tests coverage ================================
 _______________ coverage: platform linux, python 3.12.7-final-0 ________________
 
 Name                               Stmts   Miss  Cover   Missing
 ----------------------------------------------------------------
-server/api_server/mcp_adapter.py     593     25    96%   195-196, 222-223, 236, 284-285, 335, 341, 474, 482, 491, 493, 560, 598-599, 601, 617, 647, 674, 680, 690, 760, 785, 820
+server/api_server/mcp_adapter.py     623     30    95%   196-197, 236-237, 250, 298-299, 349, 355, 488, 496, 505, 507, 519, 529, 561, 579-580, 618-619, 621, 637, 667, 694, 699, 702, 712, 782, 811, 846
 ----------------------------------------------------------------
-TOTAL                                593     25    96%
-Required test coverage of 95% reached. Total coverage: 95.78%
-============================== 10 passed in 2.25s ==============================
+TOTAL                                623     30    95%
+Required test coverage of 95% reached. Total coverage: 95.18%
+============================== 11 passed in 2.15s ==============================

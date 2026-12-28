@@ -64,6 +64,7 @@ _PROBE_ACTIONS = frozenset(
     {"nmap", "traceroute", "nslookup", "internet_info", "interfaces", "trigger_plugin", "scan_status", "pause_scans", "resume_scans"}
 )
 _PROBE_MODES = frozenset({"fast", "normal", "detail", "skipdiscovery"})
+_CLEANABLE_LOGS = frozenset({"app.log", "app_front.log", "IP_changes.log", "app.php_errors.log", "execution_queue.log", "db_is_locked.log"})
 _EVENT_SCOPES = frozenset({"events", "down_alerts", "sessions", "notifications", "mark_read", "logs"})
 _PURGE_OPS = frozenset(
     {"delete_device", "delete_unknown_devices", "delete_empty_macs", "delete_device_events", "delete_old_events", "reset_device_props", "clean_log"}
@@ -182,7 +183,7 @@ def _any_disabled(*op_ids: str) -> str | None:
     return next((op for op in op_ids if is_tool_disabled(op)), None)
 
 
-def _call_endpoint(fn: Any, *args: Any, **kwargs: Any) -> Any:
+def _call_endpoint(fn: Any, *args: Any, **kwargs: Any) -> tuple[Any, int]:
     if has_app_context():
         res = fn(*args, **kwargs)
     else:
@@ -193,8 +194,21 @@ def _call_endpoint(fn: Any, *args: Any, **kwargs: Any) -> Any:
         res, code = res
     if hasattr(res, "get_json"):
         payload = res.get_json(silent=True)
-        return payload if payload is not None else {"status": code}
-    return res
+        return (payload if payload is not None else {"status": code}), int(code)
+    return res, int(code)
+
+
+def _reply_endpoint(payload: Any, code: int, err_code: str = "endpoint_error") -> dict[str, Any]:
+    if code >= 400 or (isinstance(payload, dict) and payload.get("success") is False):
+        msg = str(payload.get("error") or payload.get("message") or f"Endpoint failed (HTTP {code}).") if isinstance(payload, dict) else f"Endpoint failed (HTTP {code})."
+        return _err(err_code, msg, status=code)
+    return _reply(payload)
+
+
+def _check_db_res(res: Any) -> dict[str, Any] | None:
+    if isinstance(res, dict) and res.get("success") is False:
+        return _err("db_write_failed", str(res.get("error") or "Device update failed."))
+    return None
 
 
 def _int_param(val: Any, default: int, lo: int, hi: int, name: str) -> tuple[int | None, dict[str, Any] | None]:
@@ -379,7 +393,7 @@ class McpSurfaceAdapter:
             "events_7d": _unwrap_events_totals(EventInstance().getEventsTotals("7 days")),
             "down_top5": [_summary_row(d) for d in (repo.getDown() or [])[:5]],
             "new_top5": [_summary_row(d) for d in (repo.getByStatus("new") or [])[:5]],
-            "health": _call_endpoint(get_health_status),
+            "health": _call_endpoint(get_health_status)[0],
             "app_state": _read_json_file(_api_path("app_state.json"), {}),
             "queue_tail": (UserEventsQueueInstance().read_log() or [])[-10:],
             "loaded_plugins": get_setting_value("LOADED_PLUGINS"),
@@ -414,8 +428,8 @@ class McpSurfaceAdapter:
             pmac = str(dev.get("devParentMAC") or "")
             parent_str = ""
             if pmac and pmac not in _SENTINELS:
-                pmap = repo.getAllByMacs([pmac]) if hasattr(repo, "getAllByMacs") else {}
-                prow = (pmap or {}).get(pmac) or next((r for r in all_rows if (r.get("devMac") or "").lower() == pmac.lower()), None)
+                pmap = {(k or "").lower(): v for k, v in (repo.getAllByMacs([pmac]) or {}).items()} if hasattr(repo, "getAllByMacs") else {}
+                prow = pmap.get(pmac.lower()) or next((r for r in all_rows if (r.get("devMac") or "").lower() == pmac.lower()), None)
                 parent_str = f"{clean_text((prow or {}).get('devName', ''), 40) or pmac} ({pmac})"
             children = [
                 f"{clean_text(r.get('devName', ''), 40) or r.get('devMac', '')} ({r.get('devMac', '')})"
@@ -501,7 +515,8 @@ class McpSurfaceAdapter:
         if not res.get("ok"):
             if args.get("create_new") is True and _MAC_RE.match(target.strip()):
                 mac = target.strip().lower().replace("-", ":")
-                repo.setDeviceData(mac, {"createNew": True, "devName": clean_text(args.get("alias") or mac, 80)})
+                if err := _check_db_res(repo.setDeviceData(mac, {"createNew": True, "devName": clean_text(args.get("alias") or mac, 80)})):
+                    return err
                 created = True
             else:
                 return _err(res.get("error", "device_not_found"), res.get("message", "Device not found."), candidates=res.get("candidates"))
@@ -510,7 +525,8 @@ class McpSurfaceAdapter:
 
         existing = repo.getDeviceData(mac) or {}
         for col in unlock_norm:
-            repo.unlockDeviceField(mac, col)
+            if err := _check_db_res(repo.unlockDeviceField(mac, col)):
+                return err
             existing[FIELD_SOURCE_MAP[col]] = "USER"
 
         updated: list[str] = ["createNew"] if created else []
@@ -538,13 +554,16 @@ class McpSurfaceAdapter:
             if src_col and str(existing.get(src_col, "")).upper() == "LOCKED":
                 skipped_locked.append(col)
                 continue
-            repo.updateDeviceColumn(mac, col, val)
+            if err := _check_db_res(repo.updateDeviceColumn(mac, col, val)):
+                return err
             if src_col:
-                repo.updateDeviceColumn(mac, src_col, "USER")
+                if err := _check_db_res(repo.updateDeviceColumn(mac, src_col, "USER")):
+                    return err
             updated.append(col)
 
         for col in lock_norm:
-            repo.lockDeviceField(mac, col)
+            if err := _check_db_res(repo.lockDeviceField(mac, col)):
+                return err
 
         out: dict[str, Any] = {
             "mac": mac,
@@ -555,9 +574,10 @@ class McpSurfaceAdapter:
         if args.get("wake") is True:
             if is_tool_disabled("wake_on_lan"):
                 return _err("tool_disabled", "Legacy operation 'wake_on_lan' is disabled.")
-            wol_res = _call_endpoint(wakeonlan, mac)
-            if isinstance(wol_res, dict) and wol_res.get("success") is False:
-                return _err("wol_failed", str(wol_res.get("error") or "Wake-on-LAN failed."))
+            wol_res, wol_code = _call_endpoint(wakeonlan, mac)
+            if wol_code >= 400 or (isinstance(wol_res, dict) and wol_res.get("success") is False):
+                msg = str(wol_res.get("error") or "Wake-on-LAN failed.") if isinstance(wol_res, dict) else "Wake-on-LAN failed."
+                return _err("wol_failed", msg)
             out["wol"] = True
         return _reply(out)
 
@@ -603,13 +623,13 @@ class McpSurfaceAdapter:
                 mode = str(args.get("mode") or "fast")
                 if mode not in _PROBE_MODES:
                     return _err("invalid_mode", f"Invalid nmap mode '{mode}'.", valid_choices=sorted(_PROBE_MODES))
-                return _reply(_call_endpoint(nmap_scan, ip_str, mode))
-            return _reply(_call_endpoint(traceroute if action == "traceroute" else nslookup, ip_str))
+                return _reply_endpoint(*_call_endpoint(nmap_scan, ip_str, mode))
+            return _reply_endpoint(*_call_endpoint(traceroute if action == "traceroute" else nslookup, ip_str))
 
         if action == "internet_info":
-            return _reply(_call_endpoint(internet_info))
+            return _reply_endpoint(*_call_endpoint(internet_info))
         if action == "interfaces":
-            return _reply(_call_endpoint(network_interfaces))
+            return _reply_endpoint(*_call_endpoint(network_interfaces))
         if action == "trigger_plugin":
             plugin = str(args.get("plugin") or "").strip()
             loaded = get_setting_value("LOADED_PLUGINS") or []
@@ -663,9 +683,9 @@ class McpSurfaceAdapter:
         if scope == "events":
             rows = [r for r in (EventInstance().getEvents(mac=mac, limit=limit) or []) if not r.get("eveDateTime") or str(r.get("eveDateTime")) >= cutoff]
             macs = list({r.get("eveMac") for r in rows if r.get("eveMac")})
-            dmap = (repo.getAllByMacs(macs) if macs else {}) or {}
+            dmap = {(k or "").lower(): v for k, v in (repo.getAllByMacs(macs) if macs else {}).items()}
             for r in rows:
-                if (m := r.get("eveMac")) in dmap:
+                if (m := str(r.get("eveMac") or "").lower()) in dmap:
                     r["devName"] = clean_text(dmap[m].get("devName", ""), 60)
             return _reply({"hours": hours, "items": rows[:limit]})
         if scope == "down_alerts":
@@ -674,7 +694,9 @@ class McpSurfaceAdapter:
                 rows = [r for r in rows if (r.get("devMac") or "").lower() == mac.lower()]
             return _reply({"items": [_summary_row(r) for r in rows[:limit]]})
         if scope == "sessions":
-            sres = _call_endpoint(get_sessions, mac=mac, start_date=cutoff)
+            sres, scode = _call_endpoint(get_sessions, mac=mac, start_date=cutoff)
+            if scode >= 400 or (isinstance(sres, dict) and sres.get("success") is False):
+                return _reply_endpoint(sres, scode)
             if isinstance(sres, dict) and isinstance(sres.get("sessions"), list):
                 return _reply({**sres, "sessions": sres["sessions"][:limit]})
             return _reply(sres[:limit] if isinstance(sres, list) else sres)
@@ -761,7 +783,11 @@ class McpSurfaceAdapter:
                 lines = existing_text.splitlines(keepends=True)
                 spans: dict[str, tuple[int, int]] = {}
                 if existing_text.strip():
-                    for node in ast.parse(existing_text, mode="exec").body:
+                    try:
+                        tree = ast.parse(existing_text, mode="exec")
+                    except SyntaxError:
+                        return _err("corrupt_config", "Existing app.conf has invalid Python syntax and cannot be safely patched.")
+                    for node in tree.body:
                         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
                             spans[node.targets[0].id] = (node.lineno, node.end_lineno or node.lineno)
                 remaining = dict(formatted)
@@ -838,6 +864,8 @@ class McpSurfaceAdapter:
             _, jerr = _jail_log_path(target)
             if jerr:
                 return jerr
+            if target not in _CLEANABLE_LOGS:
+                return _err("invalid_log", f"Log '{target}' cannot be cleaned.", allowed_logs=sorted(_CLEANABLE_LOGS))
             target_key = f"log:{target}"
         else:
             target_key = "all"
@@ -848,19 +876,26 @@ class McpSurfaceAdapter:
         chk = PURGE_STORE.consume(str(args.get("request_id") or ""), str(args.get("confirm_phrase") or ""), op, target_key, session_key)
         if not chk.get("ok"):
             return _err(chk.get("error", "confirm_failed"), chk.get("message", "Confirmation failed."))
+        if op == "clean_log":
+            cres, ccode = _call_endpoint(clean_log, target_key.split(":", 1)[1])
+            if ccode >= 400 or (isinstance(cres, dict) and cres.get("success") is False):
+                return _reply_endpoint(cres, ccode, "purge_failed")
+            return _reply({"ok": True, "result": cres})
         if op == "delete_device":
-            return _reply({"ok": True, "result": repo.deleteDeviceByMAC(target_key)})
-        if op == "delete_unknown_devices":
-            return _reply({"ok": True, "result": repo.deleteUnknownDevices()})
-        if op == "delete_empty_macs":
-            return _reply({"ok": True, "result": repo.deleteAllWithEmptyMacs()})
-        if op == "delete_device_events":
-            return _reply({"ok": True, "result": repo.deleteDeviceEvents(target_key)})
-        if op == "delete_old_events":
-            return _reply({"ok": True, "result": EventInstance().deleteEventsOlderThan(int(target_key.split(":", 1)[1]))})
-        if op == "reset_device_props":
-            return _reply({"ok": True, "result": repo.resetDeviceProps(target_key)})
-        return _reply({"ok": True, "result": _call_endpoint(clean_log, target_key.split(":", 1)[1])})
+            mres = repo.deleteDeviceByMAC(target_key)
+        elif op == "delete_unknown_devices":
+            mres = repo.deleteUnknownDevices()
+        elif op == "delete_empty_macs":
+            mres = repo.deleteAllWithEmptyMacs()
+        elif op == "delete_device_events":
+            mres = repo.deleteDeviceEvents(target_key)
+        elif op == "delete_old_events":
+            mres = EventInstance().deleteEventsOlderThan(int(target_key.split(":", 1)[1]))
+        else:
+            mres = repo.resetDeviceProps(target_key)
+        if isinstance(mres, dict) and mres.get("success") is False:
+            return _err("purge_failed", str(mres.get("error") or f"Operation '{op}' failed."))
+        return _reply({"ok": True, "result": mres})
 
 
 MCP_ADAPTER = McpSurfaceAdapter()
