@@ -1,0 +1,602 @@
+diff --git a/server/api_server/mcp_helpers.py b/server/api_server/mcp_helpers.py
+new file mode 100644
+index 000000000..85debac65
+--- /dev/null
++++ b/server/api_server/mcp_helpers.py
+@@ -0,0 +1,342 @@
++"""Stdlib-only helpers for NetAlertX MCP tools: pruning, compact YAML, text/secret hygiene, device resolution, and purge confirmation."""
++
++from __future__ import annotations
++
++import hashlib
++import hmac
++import html
++import ipaddress
++import json
++import re
++import secrets
++import threading
++import time
++from typing import Any
++
++_EMPTY_SENTINELS = frozenset({"", "dont_force", "default", "(unknown)"})
++_YAML_RESERVED = frozenset({"true", "false", "null", "none", "yes", "no", "on", "off", "~", "y", "n", ".nan", ".inf", "-.inf"})
++_YAML_SPECIAL = frozenset(":#{}[],&*?|-<>=!%@`'\"\\")
++_NUM_RE = re.compile(r"^[+-]?(?:\d+|\d*\.\d+)(?:[eE][+-]?\d+)?$|^0[xXoObB][0-9a-fA-F_]+$")
++_MAC_RE = re.compile(r"^(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$")
++_FAV_BADGE_RE = re.compile(
++    r"""<span\b[^>]*class=["'][^"']*text-yellow[^"']*["'][^>]*>\s*(?:&#9733;?|&#x2605;?|\u2605)\s*</span>(?:\s|&nbsp;|\xa0)*""",
++    re.IGNORECASE,
++)
++_SCRIPT_STYLE_RE = re.compile(r"<(script|style|svg)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.DOTALL)
++_TAG_RE = re.compile(r"<[^>]+>")
++_URI_RE = re.compile(r"\b(?:javascript|vbscript|data)\s*:[^\s<>\"']*", re.IGNORECASE)
++_EVENT_RE = re.compile(r"\bon\w+\s*=", re.IGNORECASE)
++_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
++_HSPACE_RE = re.compile(r" {2,}")
++_URL_USERINFO_RE = re.compile(r"([a-z][a-z0-9+.-]*://[^/\s:@\"']+):[^/\s@\"']+@", re.IGNORECASE)
++_QUERY_CRED_RE = re.compile(r"([?&](?:api_token|access_token|token|password|secret|apikey|key)=)([^&\s\"'<>)\]]+)", re.IGNORECASE)
++_AUTH_HDR_RE = re.compile(r"\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]+)", re.IGNORECASE)
++_ASSIGN_SECRET_RE = re.compile(
++    r"""(["']?[A-Za-z0-9_]*(?:_PASS[A-Za-z0-9_]*|_TOKEN[A-Za-z0-9_]*|_SECRET[A-Za-z0-9_]*|_KEY[A-Za-z0-9_]*"""
++    r"""|API_TOKEN|SHA256[A-Za-z0-9_]*|WEBHOOK_URL[A-Za-z0-9_]*)["']?\s*[:=]\s*["']?)([^"'\s,}]+)""",
++    re.IGNORECASE,
++)
++
++
++def _is_empty_val(val: Any) -> bool:
++    if val is None:
++        return True
++    if isinstance(val, (bool, int, float)):
++        return False
++    if isinstance(val, str):
++        return val in _EMPTY_SENTINELS
++    if isinstance(val, (list, tuple, dict)):
++        return len(val) == 0
++    return False
++
++
++def prune_empty(value: Any) -> Any:
++    """Recursively strip empty/sentinel values while preserving 0, 0.0, False, and True."""
++    if isinstance(value, (bool, int, float)):
++        return value
++    if value is None:
++        return None
++    if isinstance(value, str):
++        return None if value in _EMPTY_SENTINELS else value
++    if isinstance(value, dict):
++        out: dict[Any, Any] = {}
++        for k, v in value.items():
++            pv = prune_empty(v)
++            if not _is_empty_val(pv):
++                out[k] = pv
++        return out
++    if isinstance(value, (list, tuple)):
++        items = [pv for item in value if not _is_empty_val(pv := prune_empty(item))]
++        return items
++    return value
++
++
++def _yaml_scalar(val: Any) -> str:
++    if val is None:
++        return "null"
++    if isinstance(val, bool):
++        return "true" if val else "false"
++    if isinstance(val, (int, float)):
++        return str(val)
++    s = str(val)
++    if not s or s != s.strip() or any(ord(c) < 32 or c in _YAML_SPECIAL for c in s) or s.lower() in _YAML_RESERVED or _NUM_RE.match(s):
++        return json.dumps(s, ensure_ascii=False)
++    return s
++
++
++def _is_flat_scalar(val: Any) -> bool:
++    return val is None or isinstance(val, (bool, int, float)) or (isinstance(val, str) and "\n" not in val)
++
++
++def _dump_node(node: Any, indent: int) -> list[str]:
++    pad = " " * indent
++    if isinstance(node, dict):
++        lines: list[str] = []
++        for k, v in node.items():
++            key_s = _yaml_scalar(str(k))
++            if isinstance(v, str) and "\n" in v:
++                lines.append(f"{pad}{key_s}: |")
++                for sub in v.splitlines():
++                    lines.append(f"{pad}  {sub}")
++            elif isinstance(v, list) and v and all(_is_flat_scalar(x) for x in v):
++                inline = "[" + ", ".join(_yaml_scalar(x) for x in v) + "]"
++                if len(inline) <= 100:
++                    lines.append(f"{pad}{key_s}: {inline}")
++                else:
++                    lines.append(f"{pad}{key_s}:")
++                    lines.extend(_dump_node(v, indent + 2))
++            elif isinstance(v, (dict, list)) and v:
++                lines.append(f"{pad}{key_s}:")
++                lines.extend(_dump_node(v, indent + 2))
++            else:
++                lines.append(f"{pad}{key_s}: {_yaml_scalar(v)}")
++        return lines
++    if isinstance(node, list):
++        lines = []
++        for item in node:
++            if isinstance(item, dict) and 1 <= len(item) <= 6 and all(_is_flat_scalar(v) for v in item.values()):
++                inline_map = "{" + ", ".join(f"{_yaml_scalar(str(k))}: {_yaml_scalar(v)}" for k, v in item.items()) + "}"
++                if len(inline_map) <= 160:
++                    lines.append(f"{pad}- {inline_map}")
++                    continue
++            if isinstance(item, str) and "\n" in item:
++                lines.append(f"{pad}- |")
++                for sub in item.splitlines():
++                    lines.append(f"{pad}  {sub}")
++            elif isinstance(item, (dict, list)) and item:
++                sub_lines = _dump_node(item, indent + 2)
++                first = sub_lines[0].lstrip()
++                lines.append(f"{pad}- {first}")
++                lines.extend(sub_lines[1:])
++            else:
++                lines.append(f"{pad}- {_yaml_scalar(item)}")
++        return lines
++    return [f"{pad}{_yaml_scalar(node)}"]
++
++
++def dump_compact_yaml(data: Any) -> str:
++    """Prune empty fields and render compact, anchor-free 2-space YAML."""
++    pruned = prune_empty(data)
++    if _is_empty_val(pruned):
++        return "[]" if isinstance(data, (list, tuple)) else "{}"
++    return "\n".join(_dump_node(pruned, 0))
++
++
++def clean_text(raw: Any, max_len: int = 500) -> str:
++    """Unescape HTML, strip badges/tags/scripts/URIs/handlers, normalize whitespace, and truncate."""
++    if raw is None:
++        return ""
++    s = raw if isinstance(raw, str) else str(raw)
++    s = _FAV_BADGE_RE.sub("", s)
++    for _ in range(3):
++        unescaped = html.unescape(s)
++        if unescaped == s:
++            break
++        s = unescaped
++    s = _CTRL_RE.sub("", s)
++    s = _SCRIPT_STYLE_RE.sub("", s)
++    s = _TAG_RE.sub("", s)
++    s = _URI_RE.sub("", s)
++    s = _EVENT_RE.sub("", s)
++    s = s.replace("\xa0", " ")
++    s = _HSPACE_RE.sub(" ", s).strip()
++    return s[:max_len]
++
++
++def redact_secrets(text: str) -> str:
++    """Scrub URL userinfo, query credentials, auth headers, and secret assignments."""
++    if text is None:
++        return ""
++    s = str(text)
++    s = _URL_USERINFO_RE.sub(r"\1:<redacted>@", s)
++    s = _QUERY_CRED_RE.sub(r"\1<redacted>", s)
++    s = _AUTH_HDR_RE.sub(r"\1 <redacted>", s)
++    s = _ASSIGN_SECRET_RE.sub(r"\1<redacted>", s)
++    return s
++
++
++def _parse_ip(val: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
++    if not val:
++        return None
++    try:
++        return ipaddress.ip_address(str(val).strip())
++    except ValueError:
++        return None
++
++
++def _candidate_summary(row: dict[str, Any]) -> dict[str, Any]:
++    return {
++        "mac": row.get("devMac", ""),
++        "name": clean_text(row.get("devName", ""), 80),
++        "ip": row.get("devLastIP", ""),
++        "online": int(row.get("devPresentLastScan") or 0) == 1,
++    }
++
++
++def resolve_device(target: str, device_repo: Any = None, allow_latest: bool = True) -> dict[str, Any]:
++    """Resolve a device by latest, MAC, IP, exact name/FQDN, or unique substring."""
++    if not isinstance(target, str) or not target.strip():
++        return {"ok": False, "error": "invalid_target", "message": "Target must be a non-empty string."}
++    t = target.strip()
++    if device_repo is None:
++        from models.device_instance import DeviceInstance
++        device_repo = DeviceInstance()
++
++    if t.lower() == "latest":
++        if not allow_latest:
++            return {"ok": False, "error": "latest_not_allowed", "message": "'latest' is not allowed for this operation."}
++        latest = device_repo.getLatest()
++        row = latest[0] if isinstance(latest, list) and latest else (latest if isinstance(latest, dict) and latest else None)
++        if row:
++            return {"ok": True, "device": row, "matched_by": "latest"}
++        return {"ok": False, "error": "device_not_found", "message": "No latest device found."}
++
++    if _MAC_RE.match(t) or t.lower() == "internet":
++        norm_mac = "internet" if t.lower() == "internet" else t.lower().replace("-", ":")
++        row = device_repo.getDeviceData(norm_mac) if hasattr(device_repo, "getDeviceData") else None
++        if not row and hasattr(device_repo, "getByMac"):
++            row = device_repo.getByMac(norm_mac)
++        if row:
++            return {"ok": True, "device": row, "matched_by": "mac"}
++        return {"ok": False, "error": "device_not_found", "message": f"Device '{norm_mac}' not found."}
++
++    all_rows: list[dict[str, Any]] = device_repo.getAll() or []
++    try:
++        target_ip = ipaddress.ip_address(t)
++        ip_matches = [
++            r for r in all_rows
++            if target_ip in (_parse_ip(r.get("devLastIP")), _parse_ip(r.get("devPrimaryIPv4")), _parse_ip(r.get("devPrimaryIPv6")))
++        ]
++        online = [r for r in ip_matches if int(r.get("devPresentLastScan") or 0) == 1]
++        pool = online if online else ip_matches
++        if len(pool) == 1:
++            row = pool[0]
++            mac = row.get("devMac")
++            full = device_repo.getDeviceData(mac) if mac and hasattr(device_repo, "getDeviceData") else None
++            return {"ok": True, "device": full or row, "matched_by": "ip"}
++        if len(pool) > 1:
++            return {
++                "ok": False,
++                "error": "ambiguous_target",
++                "candidates": [_candidate_summary(r) for r in pool[:5]],
++                "message": f"Multiple devices match IP '{t}'.",
++            }
++        return {"ok": False, "error": "device_not_found", "message": f"No device found with IP '{t}'."}
++    except ValueError:
++        pass
++
++    tl = t.lower()
++    exact = [
++        r for r in all_rows
++        if tl in ((r.get("devName") or "").strip().lower(), clean_text(r.get("devName") or "").lower(), (r.get("devFQDN") or "").strip().lower())
++    ]
++    if len(exact) == 1:
++        return {"ok": True, "device": exact[0], "matched_by": "name"}
++    if len(exact) > 1:
++        return {
++            "ok": False,
++            "error": "ambiguous_target",
++            "candidates": [_candidate_summary(r) for r in exact[:5]],
++            "message": f"Multiple devices match name '{t}'.",
++        }
++
++    sub = [
++        r for r in all_rows
++        if tl in clean_text(r.get("devName") or "").lower() or tl in (r.get("devFQDN") or "").strip().lower()
++    ]
++    if len(sub) == 1:
++        return {"ok": True, "device": sub[0], "matched_by": "substring"}
++    if len(sub) > 1:
++        return {
++            "ok": False,
++            "error": "ambiguous_target",
++            "candidates": [_candidate_summary(r) for r in sub[:5]],
++            "message": f"Multiple devices partially match '{t}'.",
++        }
++    return {"ok": False, "error": "device_not_found", "message": f"No device found matching '{t}'."}
++
++
++class PendingPurgeStore:
++    """Thread-safe bounded confirmation store with HMAC-SHA256 binding and TTL."""
++
++    def __init__(self, max_pending: int = 32, ttl_seconds: int = 120) -> None:
++        self._max_pending = max_pending
++        self._ttl_seconds = ttl_seconds
++        self._secret = secrets.token_bytes(32)
++        self._lock = threading.Lock()
++        self._entries: dict[str, dict[str, Any]] = {}
++
++    def _sign(self, request_id: str, action: str, target_key: str, session_key: str, confirm_phrase: str) -> str:
++        msg = "\x00".join((request_id, action, target_key, session_key, confirm_phrase)).encode("utf-8")
++        return hmac.new(self._secret, msg, hashlib.sha256).hexdigest()
++
++    def _prune_expired(self, now: float) -> None:
++        expired = [k for k, v in self._entries.items() if (now - v["created_at"]) > self._ttl_seconds]
++        for k in expired:
++            del self._entries[k]
++
++    def issue(self, action: str, target_key: str, session_key: str, summary: str = "") -> dict[str, Any]:
++        """Issue a bounded, HMAC-bound purge confirmation challenge."""
++        now = time.monotonic()
++        with self._lock:
++            self._prune_expired(now)
++            if len(self._entries) >= self._max_pending:
++                oldest = next(iter(self._entries))
++                del self._entries[oldest]
++            request_id = secrets.token_hex(8)
++            confirm_phrase = f"PURGE {action} {target_key}"
++            sig = self._sign(request_id, action, target_key, session_key, confirm_phrase)
++            self._entries[request_id] = {
++                "request_id": request_id,
++                "action": action,
++                "target_key": target_key,
++                "session_key": session_key,
++                "confirm_phrase": confirm_phrase,
++                "summary": summary,
++                "created_at": now,
++                "sig": sig,
++            }
++        return {
++            "request_id": request_id,
++            "confirm_phrase": confirm_phrase,
++            "expires_in_seconds": self._ttl_seconds,
++            "action": action,
++            "target": target_key,
++            "summary": summary,
++        }
++
++    def consume(self, request_id: str, confirm_phrase: str, action: str, target_key: str, session_key: str) -> dict[str, Any]:
++        """Verify HMAC, TTL, and 5-field binding, then pop entry to prevent replay."""
++        now = time.monotonic()
++        with self._lock:
++            entry = self._entries.get(request_id)
++            if entry is None:
++                return {"ok": False, "error": "not_found", "message": "Unknown or already consumed request_id."}
++            if (now - entry["created_at"]) > self._ttl_seconds:
++                del self._entries[request_id]
++                return {"ok": False, "error": "expired", "message": "Purge confirmation expired."}
++            expected_sig = self._sign(request_id, action, target_key, session_key, confirm_phrase)
++            if not hmac.compare_digest(entry["sig"], expected_sig):
++                return {"ok": False, "error": "mismatch", "message": "Confirmation details do not match."}
++            del self._entries[request_id]
++            return {"ok": True, "entry": entry}
+diff --git a/test/api_endpoints/test_mcp_helpers.py b/test/api_endpoints/test_mcp_helpers.py
+new file mode 100644
+index 000000000..08e6fa87f
+--- /dev/null
++++ b/test/api_endpoints/test_mcp_helpers.py
+@@ -0,0 +1,248 @@
++"""Unit tests for api_server.mcp_helpers."""
++
++from __future__ import annotations
++
++import threading
++import time
++from unittest.mock import MagicMock
++
++from api_server.mcp_helpers import (
++    PendingPurgeStore,
++    clean_text,
++    dump_compact_yaml,
++    prune_empty,
++    redact_secrets,
++    resolve_device,
++)
++
++
++class TestPruneEmpty:
++    def test_preserves_falsy_numbers_and_bools(self):
++        data = {
++            "zero": 0,
++            "zero_f": 0.0,
++            "false_b": False,
++            "true_b": True,
++            "none_v": None,
++            "empty_s": "",
++            "empty_l": [],
++            "empty_d": {},
++            "df": "dont_force",
++            "def": "default",
++            "unk": "(unknown)",
++            "nested": {"a": 0, "b": "", "c": [None, "default", 1]},
++        }
++        assert prune_empty(data) == {
++            "zero": 0,
++            "zero_f": 0.0,
++            "false_b": False,
++            "true_b": True,
++            "nested": {"a": 0, "c": [1]},
++        }
++
++    def test_scalars_and_tuples(self):
++        assert prune_empty(0) == 0
++        assert prune_empty(False) is False
++        assert prune_empty(None) is None
++        assert prune_empty("dont_force") is None
++        assert prune_empty(("a", "", None, 0)) == ["a", 0]
++
++
++class TestDumpCompactYaml:
++    def test_empty_returns_braces_or_brackets(self):
++        assert dump_compact_yaml({}) == "{}"
++        assert dump_compact_yaml([]) == "[]"
++        assert dump_compact_yaml({"a": None, "b": ""}) == "{}"
++
++    def test_quoting_and_scalars(self):
++        out = dump_compact_yaml({
++            "mac": "aa:bb:cc:dd:ee:ff",
++            "ip": "192.168.1.5",
++            "num_str": "123",
++            "bool_str": "true",
++            "yes_str": "Yes",
++            "special": "a#b",
++            "ws": " lead",
++            "flag": True,
++            "count": 0,
++        })
++        assert 'mac: "aa:bb:cc:dd:ee:ff"' in out
++        assert "ip: 192.168.1.5" in out
++        assert 'num_str: "123"' in out
++        assert 'bool_str: "true"' in out
++        assert 'yes_str: "Yes"' in out
++        assert 'special: "a#b"' in out
++        assert 'ws: " lead"' in out
++        assert "flag: true" in out
++        assert "count: 0" in out
++
++    def test_inline_list_and_summary_rows_and_multiline(self):
++        out = dump_compact_yaml({
++            "tags": ["lan", "iot"],
++            "rows": [
++                {"mac": "aa:bb:cc:dd:ee:ff", "ip": "192.168.1.5", "status": "online", "name": "Router"},
++            ],
++            "notes": "line1\nline2",
++        })
++        assert "tags: [lan, iot]" in out
++        assert '- {mac: "aa:bb:cc:dd:ee:ff", ip: 192.168.1.5, status: online, name: Router}' in out
++        assert "notes: |\n  line1\n  line2" in out
++
++    def test_long_list_falls_back_to_block(self):
++        long_items = [f"item_{i}_" + "x" * 20 for i in range(6)]
++        out = dump_compact_yaml({"items": long_items})
++        assert "items:\n  - item_0_" in out
++
++    def test_nested_dicts_and_multiline_list_items(self):
++        out = dump_compact_yaml({
++            "nested": {"a": 1, "b": False, "c": None},
++            "multi": ["line1\nline2", {"k1": "v1", "k2": "v2", "k3": "v3", "k4": "v4", "k5": "v5", "k6": "v6", "k7": "v7"}],
++        })
++        assert "nested:\n  a: 1\n  b: false" in out
++        assert "  - |\n    line1\n    line2" in out
++        assert "- k1: v1" in out
++
++
++class TestCleanText:
++    def test_strips_html_scripts_uris_and_truncates(self):
++        assert clean_text(None) == ""
++        raw = '<span class="text-yellow">&#9733</span>&nbsp;Router<script>alert(1)</script><style>body{}</style>'
++        assert clean_text(raw) == "Router"
++        assert clean_text("<svg><title>evil</title></svg>Safe") == "Safe"
++        assert clean_text("jav\x00ascript:alert(1) on\x00click=evil() data:text/html,hi  hello\r\n\tworld", max_len=50) == "evil() hello\n\tworld"
++        assert clean_text("a" * 600, max_len=50) == "a" * 50
++
++
++class TestRedactSecrets:
++    def test_redacts_urls_queries_headers_and_assignments(self):
++        assert redact_secrets(None) == ""
++        tok = "t_" + "sample123"
++        pw = "p_" + "sample456"
++        url = f"https://admin:{pw}@example.com/api?token={tok}&ok=1"
++        res = redact_secrets(url)
++        assert pw not in res
++        assert tok not in res
++        assert "https://admin:<redacted>@example.com/api?token=<redacted>&ok=1" == res
++
++        hdr = f"Authorization: Bearer {tok}"
++        assert redact_secrets(hdr) == "Authorization: Bearer <redacted>"
++
++        cfg = f"API_TOKEN={tok} MY_PASS='{pw}'"
++        red_cfg = redact_secrets(cfg)
++        assert tok not in red_cfg
++        assert pw not in red_cfg
++        assert "API_TOKEN=<redacted>" in red_cfg
++        assert "MY_PASS='<redacted>'" in red_cfg
++
++        json_cfg = f'{{"API_TOKEN": "{tok}", "ok": 1}}'
++        assert redact_secrets(json_cfg) == '{"API_TOKEN": "<redacted>", "ok": 1}'
++
++        mqtt = f"mqtt://user:{pw}@broker.lan:1883"
++        assert redact_secrets(mqtt) == "mqtt://user:<redacted>@broker.lan:1883"
++
++
++class TestResolveDevice:
++    def _repo(self):
++        repo = MagicMock()
++        rows = [
++            {"devMac": "aa:bb:cc:dd:ee:01", "devName": "<span>Router</span>", "devFQDN": "router.lan", "devLastIP": "192.168.1.1", "devPresentLastScan": 1},
++            {"devMac": "aa:bb:cc:dd:ee:02", "devName": "NAS", "devFQDN": "nas.lan", "devLastIP": "192.168.1.10", "devPresentLastScan": 0},
++            {"devMac": "aa:bb:cc:dd:ee:03", "devName": "NAS", "devFQDN": "nas2.lan", "devLastIP": "192.168.1.10", "devPresentLastScan": 0},
++        ]
++        repo.getAll.return_value = rows
++        repo.getLatest.return_value = rows[0]
++        repo.getDeviceData.side_effect = lambda m: next((r for r in rows if r["devMac"] == m), None)
++        repo.getByMac.return_value = None
++        return repo
++
++    def test_invalid_and_latest(self):
++        repo = self._repo()
++        assert resolve_device("", repo)["error"] == "invalid_target"
++        assert resolve_device("latest", repo, allow_latest=False)["error"] == "latest_not_allowed"
++        res = resolve_device("LATEST", repo)
++        assert res["ok"] is True and res["matched_by"] == "latest"
++
++    def test_mac_ip_name_and_substring(self):
++        repo = self._repo()
++        assert resolve_device("AA-BB-CC-DD-EE-01", repo)["matched_by"] == "mac"
++        assert resolve_device("aa:bb:cc:dd:ee:99", repo)["error"] == "device_not_found"
++        assert resolve_device("192.168.1.1", repo)["matched_by"] == "ip"
++        amb_ip = resolve_device("192.168.1.10", repo)
++        assert amb_ip["error"] == "ambiguous_target" and len(amb_ip["candidates"]) == 2
++        assert resolve_device("Router", repo)["matched_by"] == "name"
++        assert resolve_device("NAS", repo)["error"] == "ambiguous_target"
++        assert resolve_device("nas2", repo)["matched_by"] == "substring"
++        assert resolve_device("nas", repo)["error"] == "ambiguous_target"
++        assert resolve_device("192.168.1.254", repo)["error"] == "device_not_found"
++        assert resolve_device("nonexistent", repo)["error"] == "device_not_found"
++
++        repo.getLatest.return_value = None
++        assert resolve_device("latest", repo)["error"] == "device_not_found"
++
++    def test_ipv6_internet_ip_ties_and_candidate_cap(self):
++        repo = MagicMock()
++        rows = [
++            {"devMac": "internet", "devName": "Internet", "devLastIP": "1.1.1.1", "devPresentLastScan": 1},
++            {"devMac": "aa:00:00:00:00:01", "devName": "V6", "devPrimaryIPv6": "fe80:0:0:0:0:0:0:1", "devPresentLastScan": 1},
++            {"devMac": "aa:00:00:00:00:02", "devName": "TieOn", "devLastIP": "10.0.0.5", "devPresentLastScan": 1},
++            {"devMac": "aa:00:00:00:00:03", "devName": "TieOff", "devLastIP": "10.0.0.5", "devPresentLastScan": 0},
++            {"devMac": "aa:00:00:00:00:04", "devName": "DupOn1", "devLastIP": "10.0.0.6", "devPresentLastScan": 1},
++            {"devMac": "aa:00:00:00:00:05", "devName": "DupOn2", "devLastIP": "10.0.0.6", "devPresentLastScan": 1},
++        ] + [
++            {"devMac": f"bb:00:00:00:00:0{i}", "devName": f"Cam{i}", "devLastIP": f"10.0.1.{i}", "devPresentLastScan": 1}
++            for i in range(6)
++        ]
++        repo.getAll.return_value = rows
++        repo.getDeviceData.side_effect = lambda m: next((r for r in rows if r["devMac"] == m), None)
++        repo.getByMac.return_value = None
++
++        assert resolve_device("internet", repo)["matched_by"] == "mac"
++        assert resolve_device("FE80::1", repo)["matched_by"] == "ip"
++        assert resolve_device("10.0.0.5", repo)["device"]["devMac"] == "aa:00:00:00:00:02"
++        assert resolve_device("10.0.0.6", repo)["error"] == "ambiguous_target"
++        cam_amb = resolve_device("Cam", repo)
++        assert cam_amb["error"] == "ambiguous_target" and len(cam_amb["candidates"]) == 5
++
++
++class TestPendingPurgeStore:
++    def test_issue_consume_and_replay_protection(self):
++        store = PendingPurgeStore(max_pending=2, ttl_seconds=60)
++        c1 = store.issue("delete", "aa:bb:cc:dd:ee:01", "sess1", "summary")
++        assert c1["confirm_phrase"] == "PURGE delete aa:bb:cc:dd:ee:01"
++
++        bad_sess = store.consume(c1["request_id"], c1["confirm_phrase"], "delete", "aa:bb:cc:dd:ee:01", "sess2")
++        assert bad_sess["ok"] is False and bad_sess["error"] == "mismatch"
++
++        ok = store.consume(c1["request_id"], c1["confirm_phrase"], "delete", "aa:bb:cc:dd:ee:01", "sess1")
++        assert ok["ok"] is True
++
++        replay = store.consume(c1["request_id"], c1["confirm_phrase"], "delete", "aa:bb:cc:dd:ee:01", "sess1")
++        assert replay["ok"] is False and replay["error"] == "not_found"
++
++    def test_ttl_expiry_and_eviction(self):
++        store = PendingPurgeStore(max_pending=2, ttl_seconds=0)
++        c1 = store.issue("delete", "m1", "s1")
++        time.sleep(0.01)
++        exp = store.consume(c1["request_id"], c1["confirm_phrase"], "delete", "m1", "s1")
++        assert exp["ok"] is False and exp["error"] == "expired"
++
++        store2 = PendingPurgeStore(max_pending=2, ttl_seconds=60)
++        a = store2.issue("d", "1", "s")
++        store2.issue("d", "2", "s")
++        store2.issue("d", "3", "s")
++        assert store2.consume(a["request_id"], a["confirm_phrase"], "d", "1", "s")["error"] == "not_found"
++
++    def test_thread_safety(self):
++        store = PendingPurgeStore(max_pending=64, ttl_seconds=60)
++        results = []
++
++        def worker(i: int) -> None:
++            c = store.issue("purge", f"m{i}", "s")
++            results.append(store.consume(c["request_id"], c["confirm_phrase"], "purge", f"m{i}", "s")["ok"])
++
++        threads = [threading.Thread(target=worker, args=(i,)) for i in range(10)]
++        for t in threads:
++            t.start()
++        for t in threads:
++            t.join()
++        assert all(results) and len(results) == 10

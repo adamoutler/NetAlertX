@@ -1,0 +1,8 @@
+58771477fa635faaed9e1113d22f4c202ac81e06d7b159c40d321fdd57817072  server/api_server/mcp_helpers.py
+a4c4bd8956df257117a66ece77395b6b4c67349a58f5474e018651afb94a7b2e  test/api_endpoints/test_mcp_helpers.py
+09e4a731346ffbf14366fce6c294aeb5d53f580fb5790b3daf626de1a9e9cf18  docs/qa/NAX-1/git-diff.patch
+40f24dca0d9ae5c9556c5ed98ec2f96f8771c5b9ee7fbbafa38f8053bb46dea7  docs/qa/NAX-1/unit-test-results.txt
+c03d33a15fc3175c5a8baa33afb117e2c09515789491446d61100d099e941110  docs/qa/NAX-1/build-check.txt
+61a3ed7811a23d0dd6f32cf1b990db3e4b9fe0b135cf6d4b8ad1d295b4bbb7ef  docs/qa/NAX-1/api-specialist-review.md
+776a582d06bd15aa84e9af9e6c3f8ac5f8a7f38d330aa7ed4099fa5bf1eaa46a  docs/qa/NAX-1/ui-specialist-review.md
+b40adb2d2b3a2ab0ed113d22b3a8ae2e19af0ca6f2121a03321ec2e2dac46d9f  docs/qa/NAX-1/message-to-reality-checker.md

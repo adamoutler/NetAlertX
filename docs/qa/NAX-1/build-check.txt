@@ -1,0 +1,5 @@
++ /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 -m py_compile server/api_server/mcp_helpers.py test/api_endpoints/test_mcp_helpers.py
++ PYTHONPATH=/home/adamoutler/.cache/uv/archive-v0/RMjI08xkD8PPjomrG1Kd3/lib/python3.14/site-packages
++ /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 -m flake8 server/api_server/mcp_helpers.py test/api_endpoints/test_mcp_helpers.py --max-line-length=180
++ echo 'py_compile and flake8: EXIT 0'
+py_compile and flake8: EXIT 0
