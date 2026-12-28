@@ -1,0 +1,12 @@
++ /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 -m py_compile server/api_server/mcp_endpoint.py test/api_endpoints/test_mcp_endpoint.py
++ PYTHONPATH=/home/adamoutler/.cache/uv/archive-v0/RMjI08xkD8PPjomrG1Kd3/lib/python3.14/site-packages
++ /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 -m flake8 --version
+7.4.1 (mccabe: 0.7.0, pycodestyle: 2.15.0, pyflakes: 4.0.3) CPython 3.12.7 on
+Linux
++ PYTHONPATH=/home/adamoutler/.cache/uv/archive-v0/RMjI08xkD8PPjomrG1Kd3/lib/python3.14/site-packages
++ /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 -m flake8 server/api_server/mcp_endpoint.py test/api_endpoints/test_mcp_endpoint.py --max-line-length=180 --extend-ignore=W503,E305,E127
++ python3 scripts/check_dependency_mirroring.py origin/main
+No dependency-mirroring gap detected.
++ python3 -c 'import pathlib; bad=[str(p) for p in [pathlib.Path("server/api_server/mcp_endpoint.py"), pathlib.Path("front/llms.txt"), pathlib.Path("docs/API_MCP.md"), pathlib.Path("test/api_endpoints/test_mcp_endpoint.py"), *pathlib.Path("docs/qa/NAX-3").glob("*")] if p.is_file() and any(c in p.read_text() for c in "\u2013\u2014")]; assert not bad, bad'
++ set +x
+EXIT 0

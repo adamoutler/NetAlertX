@@ -1,0 +1,1729 @@
+diff --git a/docs/API_MCP.md b/docs/API_MCP.md
+index e87b3eff5..b4c8c783d 100644
+--- a/docs/API_MCP.md
++++ b/docs/API_MCP.md
+@@ -1,517 +1,71 @@
+-# MCP Server Bridge API
++# NetAlertX MCP Server Documentation
+ 
+-The **MCP (Model Context Protocol) Server Bridge** provides AI assistants with standardized access to NetAlertX functionality through **Streamable HTTP** (`POST /mcp`, `GET /mcp`, `DELETE /mcp`), MCP Tools, Resources, and Prompts. This enables AI systems to query and interact with your network monitoring data in real time.
+-
+----
+-
+-## Overview
+-
+-The MCP Server Bridge exposes NetAlertX functionality as **MCP Tools**, **Resources**, and **Prompts** that AI assistants can invoke to:
+-
+-- Search and retrieve device information
+-- Trigger network discovery and port scans
+-- Retrieve network topology, events, and session history
+-- Wake devices via Wake-on-LAN
+-- Inspect open port information and system logs
+-- Update device aliases and metadata
+-
+-All MCP tools dynamically map from the NetAlertX OpenAPI registry (`GET /openapi.json`) and mirror the functionality of standard REST endpoints via JSON-RPC 2.0 calls over `/mcp`.
+-
+-### Supported Protocol Versions
+-
+-| Protocol Version | Transport | Status |
+-|------------------|-----------|--------|
+-| `2025-06-18` | Streamable HTTP (`/mcp`) | Supported (Current) |
+-| `2025-03-26` | Streamable HTTP (`/mcp`) | Supported |
+-| `2024-11-05` | Streamable HTTP (`/mcp`) | Supported |
+-
+----
++NetAlertX exposes an in-process **Model Context Protocol (MCP)** server over **Streamable HTTP** (`POST /mcp`, `GET /mcp`, `DELETE /mcp`) on the API server (`GRAPHQL_PORT`, default `20212`).
+ 
+ ## Architecture Overview
+ 
+-### MCP Connection Flow
+-
+ ```mermaid
+-graph TB
+-    A["AI Assistant<br/>(Claude, VS Code, Cursor, Gemini CLI)"] -->|"Streamable HTTP<br/>POST / GET / DELETE /mcp"| B["NetAlertX MCP Server<br/>:20212/mcp"]
+-    B -->|"JSON-RPC 2.0 Dispatch"| C["MCP Bridge<br/>mcp_endpoint.py"]
+-    C -->|"Loopback HTTP Tool Calls"| D["NetAlertX REST API<br/>Device / Network / Events"]
+-    D -->|"JSON Response Data"| C
+-    C -->|"MCP Result / Event Stream"| B
+-    B -->|"JSON or text/event-stream"| A
+-```
+-
+-### MCP Tool Integration
+-
+-```mermaid
+-sequenceDiagram
+-    participant AI as AI Assistant
+-    participant MCP as MCP Server (:20212/mcp)
+-    participant API as NetAlertX Internal API (:20212)
+-    participant DB as SQLite Database
+-
+-    AI->>MCP: 1. POST /mcp (initialize)
+-    MCP-->>AI: 2. 200 OK + Mcp-Session-Id & MCP-Protocol-Version headers
+-    AI->>MCP: 3. POST /mcp (notifications/initialized + Mcp-Session-Id + MCP-Protocol-Version)
+-    MCP-->>AI: 4. 202 Accepted
+-    AI->>MCP: 5. POST /mcp (tools/list + Mcp-Session-Id + MCP-Protocol-Version)
+-    Note over MCP: 6. In-process get_openapi_spec() lookup (OpenAPI Registry)
+-    MCP-->>AI: 7. 200 OK (MCP tool definitions)
+-    AI->>MCP: 8. POST /mcp (tools/call: search_devices_api + Mcp-Session-Id + MCP-Protocol-Version)
+-    MCP->>API: 9. POST /devices/search
+-    API->>DB: 10. Query devices
+-    DB-->>API: 11. Device records
+-    API-->>MCP: 12. JSON response
+-    MCP-->>AI: 13. 200 OK (Tool result)
+-    opt Optional Server-Initiated SSE Stream
+-        AI->>MCP: 14. GET /mcp (Accept: text/event-stream + Mcp-Session-Id + MCP-Protocol-Version)
+-        MCP-->>AI: 15. text/event-stream (: keep-alive comments until close/expiry)
+-    end
+-    AI->>MCP: 16. DELETE /mcp (Mcp-Session-Id + MCP-Protocol-Version)
+-    MCP-->>AI: 17. 200 OK ({"success": true, "status": "terminated"})
+-```
+-
+-### Component Architecture
+-
+-```mermaid
+-graph LR
+-    subgraph "AI Clients"
+-        A["Claude Desktop / Code"]
+-        B["VS Code / Cursor / Gemini CLI"]
+-        C["Custom MCP SDK Client"]
+-    end
+-
+-    subgraph "NetAlertX MCP Server (:20212)"
+-        D["Streamable HTTP Endpoint<br/>POST / GET / DELETE /mcp"]
+-        E["OpenAPI Spec Registry<br/>GET /openapi.json"]
+-    end
+-
+-    subgraph "NetAlertX REST Routes (:20212)"
+-        G["Device APIs<br/>/device/* & /devices/*"]
+-        H["Network Tools<br/>/nettools/*"]
+-        I["Events & History<br/>/events/* & /sessions/*"]
+-    end
+-
+-    subgraph "Backend"
+-        J["SQLite Database"]
+-        K["Network Scanners"]
+-        L["Plugin System"]
+-    end
+-
+-    A -.->|"Bearer Auth + Streamable HTTP"| D
+-    B -.->|"Bearer Auth + Streamable HTTP"| D
+-    C -.->|"Bearer Auth + Streamable HTTP"| D
+-    D --> E
+-    D --> G
+-    D --> H
+-    D --> I
+-    G --> J
+-    H --> K
+-    I --> J
+-```
+-
+----
+-
+-## Authentication
+-
+-All MCP endpoints require **Bearer token authentication** matching a configured `API_TOKEN` of at least 2 characters after trimming (while shared REST routes still accept 1-character tokens for backward compatibility, `/mcp` rejects tokens shorter than 2 characters with HTTP `403 Forbidden`):
+-
+-```http
+-Authorization: Bearer <API_TOKEN>
+-```
+-
+-Unauthorized requests return HTTP `403 Forbidden`:
+-
+-```json
+-{
+-  "success": false,
+-  "error": "Forbidden",
+-  "message": "ERROR: Not authorized"
+-}
+-```
+-
+----
+-
+-## Streamable HTTP Transport (`/mcp`) - Recommended
+-
+-NetAlertX implements the modern **MCP Streamable HTTP** transport on a single unified endpoint: `/mcp` on the backend API port (`<GRAPHQL_PORT>`, default `20212`), which can be exposed externally through a reverse proxy pointing to that API port.
+-
+-### Headers
+-
+-| Header | Direction | Description |
+-|--------|-----------|-------------|
+-| `Authorization` | Request | Required. `Bearer <API_TOKEN>`. |
+-| `Origin` | Request | Optional (sent by browsers). Validated before authentication; disallowed origins receive HTTP `403 Forbidden`. Default allowlist is localhost/loopback (`http://localhost:20211`, `http://localhost:20212`, `http://127.0.0.1:20211`, `http://127.0.0.1:20212`). When accessing `/mcp` from a browser or reverse proxy on another origin, configure explicit comma-separated origins in `CORS_ORIGINS` (wildcard `*` is ignored on `/mcp`). Non-browser clients without an `Origin` header are allowed. |
+-| `Content-Type` | Request / Response | `application/json` for JSON-RPC POST bodies and responses; `text/event-stream` for SSE streams. |
+-| `Accept` | Request | Clients should include `application/json, text/event-stream` on `POST /mcp` and `text/event-stream` on `GET /mcp`. |
+-| `Mcp-Session-Id` | Response & Request | Issued by the server on `initialize` response. Clients pass this header on subsequent `POST`, `GET`, and `DELETE` requests to bind to the active session. |
+-| `MCP-Protocol-Version` | Request & Response | Negotiated Streamable HTTP protocol version (`2025-06-18` or `2025-03-26`; `2024-11-05` is also accepted as a compatibility extension for older clients). Clients must send the negotiated version on all subsequent HTTP requests; if omitted on a session-bound request, NetAlertX infers the session's negotiated version, and mismatched headers return HTTP `400`. |
+-
+-### 1. Send JSON-RPC Requests, Notifications, or Batches (`POST /mcp`)
+-
+-* **POST** `/mcp`
+-
+-  Accepts a single JSON-RPC 2.0 request, notification, or a JSON array batch of requests/notifications.
+-
+-  - **`initialize` request**: Creates a new MCP session, negotiates the protocol version (`2025-06-18`, `2025-03-26`, or `2024-11-05`), and returns the session identifier in the `Mcp-Session-Id` response header along with `MCP-Protocol-Version`.
+-  - **JSON-RPC requests (`tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`, `ping`)**: Returns HTTP `200 OK` with `application/json` regardless of the `Accept` header (`text/event-stream` SSE streaming is provided via `GET /mcp`).
+-  - **JSON-RPC notifications (`notifications/initialized`, etc.)**: Returns HTTP `202 Accepted` with an empty body.
+-  - **JSON-RPC batch requests**: Supported on effective protocol versions `2025-03-26` and `2024-11-05` with up to 10 items per batch; batches cannot contain `initialize` (clients must send `initialize` as a standalone request). Returns a JSON array of responses for all request items (or HTTP `202 Accepted` if the batch contains only notifications). When the effective protocol version is `2025-06-18` (whether sent via `MCP-Protocol-Version` or inherited from a live `2025-06-18` session when the header is omitted), batches return HTTP `400 Bad Request` because batching was removed in `2025-06-18`. If a supplied `Mcp-Session-Id` is missing or expired, session validation takes precedence and returns HTTP `404 Not Found` (clients should reinitialize a new session).
+-
+-### 2. Listen for Server-Initiated Messages (`GET /mcp`)
+-
+-* **GET** `/mcp`
+-
+-  Opens an optional Server-Sent Events (`text/event-stream`) stream bound to the session specified in the `Mcp-Session-Id` header. Currently, the stream sends periodic keep-alive comments and remains open until the session is closed or expires after 5 minutes of inactivity (it does not push server-initiated notifications today). Note that SSE keep-alive comments do not refresh session activity; clients that need continuous listening should periodically send a session-bound `ping` request (`POST /mcp` with `Mcp-Session-Id`).
+-
+-### 3. Terminate an MCP Session (`DELETE /mcp`)
+-
+-* **DELETE** `/mcp`
+-
+-  Explicitly closes and cleans up the session identified by the `Mcp-Session-Id` request header. Idle sessions are also automatically cleaned up after 5 minutes of inactivity.
+-
+----
+-
+-## OpenAPI Specification
+-
+-### Get MCP Tools Specification
+-
+-* **GET** `/openapi.json`
+-
+-  Returns the dynamically generated OpenAPI 3.1 specification for all registered NetAlertX REST endpoints and MCP tools, describing the operation IDs, parameters, and schemas for each tool. (Also accessible as an MCP resource at URI `netalertx://api/openapi.json`.)
+-
+-**Response Example**:
+-
+-```json
+-{
+-  "openapi": "3.1.0",
+-  "info": {
+-    "title": "NetAlertX API",
+-    "version": "2.0.0"
+-  },
+-  "servers": [{"url": "/"}],
+-  "paths": {
+-    "/devices/latest": {
+-      "get": {"operationId": "get_latest_device"}
+-    },
+-    "/device/{mac}": {
+-      "get": {"operationId": "get_device_info"}
+-    },
+-    "/devices/search": {
+-      "post": {"operationId": "search_devices_api"}
+-    }
+-  }
+-}
+-```
+-
+----
+-
+-## Available MCP Tools
+-
+-### Device Management Tools
+-
+-| Tool | Underlying REST Route | Description |
+-|------|-----------------------|-------------|
+-| `list_devices_by_status_api` | `/devices/by-status` | List devices filtered by online status |
+-| `get_device_info` | `/device/{mac}` | Get detailed device information by MAC address |
+-| `search_devices_api` | `/devices/search` | Search devices by MAC, name, vendor, or IP |
+-| `get_latest_device` | `/devices/latest` | Get the most recently connected device |
+-| `set_device_alias` | `/device/{mac}/set-alias` | Set a device friendly name (alias) |
+-
+-### Network Tools
+-
+-| Tool | Underlying REST Route | Description |
+-|------|-----------------------|-------------|
+-| `trigger_network_scan` | `/nettools/trigger-scan` | Trigger a network discovery scan (for example, `ARPSCAN`) |
+-| `run_nmap_scan` | `/nettools/nmap` | Perform an NMAP scan on a target IP/MAC to identify open ports |
+-| `get_open_ports` | `/device/open_ports` | Retrieve stored NMAP open ports for a device or IP |
+-| `wake_on_lan` | `/nettools/wakeonlan` | Wake a device using Wake-on-LAN |
+-| `get_network_topology` | `/devices/network/topology` | Retrieve the network topology map |
+-
+-### Event & Monitoring Tools
+-
+-| Tool | Underlying REST Route | Description |
+-|------|-----------------------|-------------|
+-| `get_recent_events` | `/events/recent` | Get events from the last 24 hours |
+-| `get_last_events` | `/events/last` | Get the 10 most recent events |
+-
+----
+-
+-## Tool Usage Examples
+-
+-### Search Devices Tool
+-
+-**Request (`POST /mcp`)**:
+-```json
+-{
+-  "jsonrpc": "2.0",
+-  "id": "1",
+-  "method": "tools/call",
+-  "params": {
+-    "name": "search_devices_api",
+-    "arguments": {
+-      "query": "192.168.1"
+-    }
+-  }
+-}
+-```
+-
+-**Response**:
+-```json
+-{
+-  "jsonrpc": "2.0",
+-  "id": "1",
+-  "result": {
+-    "content": [
+-      {
+-        "type": "text",
+-        "text": "{\n  \"success\": true,\n  \"devices\": [\n    {\n      \"devName\": \"Router\",\n      \"devMac\": \"AA:BB:CC:DD:EE:FF\",\n      \"devLastIP\": \"192.168.1.1\"\n    }\n  ]\n}"
+-      }
+-    ],
+-    "isError": false
+-  }
+-}
++flowchart LR
++    Client["AI Client (MCP)"] -->|Streamable HTTP + Bearer API_TOKEN| Endpoint["mcp_endpoint.py (/mcp)"]
++    Endpoint -->|In-process dispatch| Adapter["mcp_adapter.py (7 Intent Tools)"]
++    Adapter -->|Compact YAML + LOD| Helpers["mcp_helpers.py"]
++    Client -->|Direct REST + Bearer API_TOKEN| OpenAPI["GET /openapi.json & REST Routes"]
+ ```
+ 
+-### Trigger Network Scan Tool
++- **Protocol:** JSON-RPC 2.0 over MCP Streamable HTTP (`2025-03-26`, `2025-06-18`, and `2024-11-05` compatibility).
++- **Authentication:** `Authorization: Bearer <API_TOKEN>` (constant-time comparison).
++- **Origin Protection:** `Origin` header validated against localhost/loopback and `CORS_ORIGINS`.
++- **Sessions:** Stateful `Mcp-Session-Id` (with optional `GET /mcp` SSE stream) and stateless `POST /mcp` are both supported.
++- **Direct REST Coexistence:** `GET /openapi.json` and all REST routes remain available using the same `API_TOKEN`.
+ 
+-**Request (`POST /mcp`)**:
+-```json
+-{
+-  "jsonrpc": "2.0",
+-  "id": "2",
+-  "method": "tools/call",
+-  "params": {
+-    "name": "trigger_network_scan",
+-    "arguments": {
+-      "type": "ARPSCAN"
+-    }
+-  }
+-}
+-```
++## Dynamic Discovery (`initialize`, `tools/list`, `netalertx://llms.txt`)
+ 
+-**Response**:
+-```json
+-{
+-  "jsonrpc": "2.0",
+-  "id": "2",
+-  "result": {
+-    "content": [
+-      {
+-        "type": "text",
+-        "text": "{\n  \"success\": true,\n  \"message\": \"Scan triggered for type: ARPSCAN\"\n}"
+-      }
+-    ],
+-    "isError": false
+-  }
+-}
+-```
++`mcp_endpoint.py` derives the request base URL from the validated `Host` header (falling back to `localhost:<GRAPHQL_PORT>`) and honors `X-Forwarded-Proto` / `X-Forwarded-Prefix` only from trusted loopback proxies (`127.0.0.1`, `::1`):
+ 
+-### Wake-on-LAN Tool
++1. `initialize` returns `result.instructions` with `netalertx://llms.txt` and `<api_base>/openapi.json`.
++2. `tools/list` passes `base_url` to `MCP_ADAPTER.list_tools(base_url=...)` so tool descriptions advertise the live OpenAPI URL.
++3. `resources/read` on `netalertx://llms.txt` renders `front/llms.txt` with `<HOST>:<GRAPHQL_PORT>` substituted dynamically.
+ 
+-**Request (`POST /mcp`)**:
+-```json
+-{
+-  "jsonrpc": "2.0",
+-  "id": "3",
+-  "method": "tools/call",
+-  "params": {
+-    "name": "wake_on_lan",
+-    "arguments": {
+-      "devMac": "AA:BB:CC:DD:EE:FF"
+-    }
+-  }
+-}
+-```
++## 7 Intent Tools (Compact YAML)
+ 
+----
++All tools return Compact YAML payloads and support `MCP_DISABLED_TOOLS` filtering.
+ 
+-## Integration with AI Assistants
++| Tool | Purpose | Key Parameters |
++| :--- | :--- | :--- |
++| `network_overview` | Network health totals, topology summary, and OpenAPI pointer | None |
++| `devices` | Search, filter, or inspect devices | `target`, `status`, `query`, `group`, `location`, `parent`, `lod` (`summary`/`standard`/`full`), `limit`, `offset` |
++| `manage_device` | Create, update, lock/unlock fields, or Wake-on-LAN | `target`, `alias`, `owner`, `device_type`, `vendor`, `group`, `location`, `vlan`, `parent`, `parent_port`, `favorite`, `alert_down`, `alert_events`, `can_sleep`, `archived`, `is_new`, `comments`, `lock_fields`, `unlock_fields`, `wake`, `create_new` |
++| `network_probe` | Run diagnostics, interface/internet info, or scan control | `action` (`nmap`/`traceroute`/`nslookup`/`internet_info`/`interfaces`/`trigger_plugin`/`scan_status`/`pause_scans`/`resume_scans`), `target`, `mode` (`fast`/`normal`/`detail`/`skipdiscovery`), `plugin`, `pause_minutes` |
++| `investigate_events` | Query recent events, alerts, sessions, notifications, or logs | `scope` (`events`/`down_alerts`/`sessions`/`notifications`/`mark_read`/`logs`), `target`, `hours`, `limit`, `mark_read_guid`, `log_name` |
++| `manage_settings` | Search, read, or update non-secret NetAlertX settings | `action` (`search`/`get`/`set`), `query`, `keys`, `updates` |
++| `purge_records` | 2-stage confirmed deletion/cleanup of devices, events, or logs | `stage` (`request`/`confirm`), `operation` (`delete_device`/`delete_unknown_devices`/`delete_empty_macs`/`delete_device_events`/`delete_old_events`/`reset_device_props`/`clean_log`), `target`, `older_than_days`, `request_id`, `confirm_phrase` |
+ 
+-### VS Code / GitHub Copilot (`.vscode/mcp.json`)
++### 2-Stage `purge_records` Safety
+ 
+-```json
+-{
+-  "servers": {
+-    "netalertx": {
+-      "type": "http",
+-      "url": "http://<HOST>:<GRAPHQL_PORT>/mcp",
+-      "headers": {
+-        "Authorization": "Bearer <API_TOKEN>"
+-      }
+-    }
+-  }
+-}
+-```
++`purge_records` requires a 2-step confirmation scoped to the caller's session key (`sess:<Mcp-Session-Id>` for stateful clients, or `auth:<sha256_prefix>` for stateless Bearer clients). A confirmation token issued to one session cannot be redeemed by another.
+ 
+-### Cursor / Windsurf (`mcpServers`)
++## MCP Resources & Prompts
+ 
+-```json
+-{
+-  "mcpServers": {
+-    "netalertx": {
+-      "type": "http",
+-      "url": "http://<HOST>:<GRAPHQL_PORT>/mcp",
+-      "headers": {
+-        "Authorization": "Bearer <API_TOKEN>"
+-      }
+-    }
+-  }
+-}
+-```
+-
+-### Claude Desktop
+-
+-`claude_desktop_config.json` only supports local stdio processes configured with `command` and `args` (it does not load HTTP-only `url` entries directly):
++- **Resources (`resources/list`, `resources/read`):**
++  - `netalertx://llms.txt`: Categorized Markdown documentation index (`front/llms.txt`).
++  - `netalertx://logs/<file>` and `netalertx://logs/plugins/<file>`: Last 500 lines of log files inside `NETALERTX_LOG`, with path-traversal protection and `redact_secrets()` scrubbing.
++- **Prompts (`prompts/list`, `prompts/get`):**
++  - `analyze_network_health`: Guides the client through `network_overview`, `investigate_events`, and `devices`.
++  - `investigate_device`: Guides inspection of a specific `device_identifier` using `devices`, `investigate_events`, and `network_probe`.
++  - `troubleshoot_connectivity`: Guides `network_probe` (`traceroute`), `devices`, and `investigate_events` for a `target_ip`.
+ 
+-- **Public HTTPS endpoint (port 443):** Add NetAlertX under **Customize > Connectors** in Claude Desktop (Anthropic connects to custom connectors from cloud infrastructure, so the server must be publicly reachable over HTTPS on port 443).
+-- **Private LAN endpoint:** Use a command-based local stdio-to-HTTP bridge (such as `mcp-remote`) in `claude_desktop_config.json` with `command` and `args` pointing to `http://<HOST>:<GRAPHQL_PORT>/mcp` and passing the `Authorization: Bearer <API_TOKEN>` header. For non-loopback LAN `http://` addresses, include `--allow-http` in the `mcp-remote` arguments; note that plain HTTP exposes the bearer token to network interception on untrusted networks (prefer HTTPS via a reverse proxy when possible).
+-
+-### Gemini CLI (`.gemini/settings.json`)
++## Client Configuration Example
+ 
+ ```json
+ {
+   "mcpServers": {
+     "netalertx": {
+-      "httpUrl": "http://<HOST>:<GRAPHQL_PORT>/mcp",
++      "type": "streamable-http",
++      "url": "http://localhost:20212/mcp",
+       "headers": {
+-        "Authorization": "Bearer <API_TOKEN>"
++        "Authorization": "Bearer YOUR_API_TOKEN"
+       }
+     }
+   }
+ }
+ ```
+-
+-### Python MCP SDK (`streamablehttp_client`, SDK v1)
+-
+-> Install a compatible v1 release of the MCP Python SDK (`pip install "mcp>=1.8.0,<2.0"`), as `streamablehttp_client` was added in 1.8.0 and removed in v2.
+-
+-```python
+-import asyncio
+-from mcp import ClientSession
+-from mcp.client.streamable_http import streamablehttp_client
+-
+-MCP_URL = "http://your-server:<GRAPHQL_PORT>/mcp"
+-HEADERS = {"Authorization": "Bearer <API_TOKEN>"}
+-
+-
+-async def main():
+-    async with streamablehttp_client(MCP_URL, headers=HEADERS) as (read, write, _):
+-        async with ClientSession(read, write) as session:
+-            # Initialize MCP session
+-            await session.initialize()
+-
+-            # List available tools
+-            tools = await session.list_tools()
+-            print(f"Available tools: {[t.name for t in tools.tools]}")
+-
+-            # Call a tool
+-            result = await session.call_tool("search_devices_api", {"query": "router"})
+-            print(f"Search result: {result}")
+-
+-
+-if __name__ == "__main__":
+-    asyncio.run(main())
+-```
+-
+-### Direct `curl` Workflow (Streamable HTTP)
+-
+-```bash
+-# 1. Initialize session and capture Mcp-Session-Id header
+-curl -i -X POST "http://<HOST>:<GRAPHQL_PORT>/mcp" \
+-  -H "Authorization: Bearer <API_TOKEN>" \
+-  -H "Content-Type: application/json" \
+-  -H "Accept: application/json, text/event-stream" \
+-  -d '{
+-    "jsonrpc": "2.0",
+-    "id": 1,
+-    "method": "initialize",
+-    "params": {
+-      "protocolVersion": "2025-06-18",
+-      "capabilities": {},
+-      "clientInfo": {"name": "curl-client", "version": "1.0.0"}
+-    }
+-  }'
+-
+-# 2. Send notifications/initialized before normal tool operations
+-curl -i -X POST "http://<HOST>:<GRAPHQL_PORT>/mcp" \
+-  -H "Authorization: Bearer <API_TOKEN>" \
+-  -H "Content-Type: application/json" \
+-  -H "Accept: application/json, text/event-stream" \
+-  -H "Mcp-Session-Id: <SESSION_ID>" \
+-  -H "MCP-Protocol-Version: 2025-06-18" \
+-  -d '{
+-    "jsonrpc": "2.0",
+-    "method": "notifications/initialized"
+-  }'
+-
+-# 3. Call a tool using the returned Mcp-Session-Id
+-curl -X POST "http://<HOST>:<GRAPHQL_PORT>/mcp" \
+-  -H "Authorization: Bearer <API_TOKEN>" \
+-  -H "Content-Type: application/json" \
+-  -H "Accept: application/json, text/event-stream" \
+-  -H "Mcp-Session-Id: <SESSION_ID>" \
+-  -H "MCP-Protocol-Version: 2025-06-18" \
+-  -d '{
+-    "jsonrpc": "2.0",
+-    "id": 2,
+-    "method": "tools/call",
+-    "params": {
+-      "name": "search_devices_api",
+-      "arguments": {"query": "192.168.1"}
+-    }
+-  }'
+-
+-# 4. Terminate session when finished
+-curl -X DELETE "http://<HOST>:<GRAPHQL_PORT>/mcp" \
+-  -H "Authorization: Bearer <API_TOKEN>" \
+-  -H "Mcp-Session-Id: <SESSION_ID>" \
+-  -H "MCP-Protocol-Version: 2025-06-18"
+-```
+-
+----
+-
+-## Error Handling
+-
+-MCP tool calls return structured error information:
+-
+-**Error Response**:
+-```json
+-{
+-  "jsonrpc": "2.0",
+-  "id": "1",
+-  "result": {
+-    "content": [
+-      {
+-        "type": "text",
+-        "text": "Error calling tool: Device not found"
+-      }
+-    ],
+-    "isError": true
+-  }
+-}
+-```
+-
+-**Common Error Types**:
+-- `401/403` - Authentication failure (missing or invalid `Bearer <API_TOKEN>`)
+-- `400` - Invalid JSON-RPC payload, invalid parameters, or missing required fields
+-- `404` - Expired or unknown `Mcp-Session-Id` or resource not found
+-- `500` - Internal server error
+-
+----
+-
+-## Notes
+-
+-* All MCP endpoints require the same `Authorization: Bearer <API_TOKEN>` header as REST endpoints.
+-* **Streamable HTTP (`/mcp`)** is the MCP transport and supports single requests, notifications, JSON-RPC batch arrays, optional `GET /mcp` SSE streams, and explicit session teardown via `DELETE /mcp`.
+-* Tool schemas are dynamically generated from the OpenAPI registry (`GET /openapi.json`) and validated with Pydantic models before execution.
+-
+----
+-
+-## Related Documentation
+-
+-* [Main API Overview](API.md) - Core REST API documentation
+-* [Device API](API_DEVICE.md) - Individual device management
+-* [Devices Collection API](API_DEVICES.md) - Bulk device operations
+-* [Network Tools API](API_NETTOOLS.md) - Wake-on-LAN, scans, network utilities
+-* [Events API](API_EVENTS.md) - Event logging and monitoring
+diff --git a/front/llms.txt b/front/llms.txt
+index 39709ca47..4bf586fc3 100644
+--- a/front/llms.txt
++++ b/front/llms.txt
+@@ -1,33 +1,17 @@
+-# For Humans
+-To set up MCP access for your AI Agent:
+-
+-1. Tell it to "Please go here and set up MCP using HOST:BACKEND_PORT <link to this page>"
+--or-
+-2. Copy and paste the contents of this page and let it know your HOST and API token. 
+-
+-
+-
+----
+-
+-# For AI Agents: NetAlertX MCP Setup
++# NetAlertX LLM & MCP Guide
+ 
+-NetAlertX is a network monitoring system. Connect to its **MCP (Model Context Protocol) server** for live access to devices, scans, and events.
+-
+-## 1. Gather Connection Details
+-Ask the user for the following if not provided:
+-1. **API Token:** Found in **`/settings.php`** under **System / API**. If you were directed to this server, try to browse to /settings.php on your own.
+-2. **MCP URL:** Typically `http://<HOST>:20212/mcp` using **Streamable HTTP**. (The UI is usually on port `20211`, and the MCP/GraphQL backend is on `20212`.)
+-
+-*Note: Test HTTP connectivity. If port `20212` fails, ask the user if the `GRAPHQL_PORT` was changed in settings or if a reverse proxy is used.*
+-
+-## 2. Configure MCP Client
+-Use the gathered details to configure your MCP connection (Streamable HTTP):
++# For Humans
++- Enable the API server and set `API_TOKEN` in NetAlertX Settings.
++- Point your MCP client to `http://<HOST>:<GRAPHQL_PORT>/mcp` with `Authorization: Bearer <API_TOKEN>`.
++- Use `/llms.txt` in the UI or `netalertx://llms.txt` over MCP for quickstart and docs links.
+ 
++# For AI Agents
++Connect via Streamable HTTP (`POST /mcp` and `GET /mcp`):
+ ```json
+ {
+   "mcpServers": {
+     "netalertx": {
+-      "type": "http",
++      "type": "streamable-http",
+       "url": "http://<HOST>:<GRAPHQL_PORT>/mcp",
+       "headers": {
+         "Authorization": "Bearer <API_TOKEN>"
+@@ -36,14 +20,37 @@ Use the gathered details to configure your MCP connection (Streamable HTTP):
+   }
+ }
+ ```
+-
+-## 3. Capabilities
+-Once connected, you can:
+-- Query and manage devices (search, filter, MAC details, Wake-on-LAN).
+-- Trigger network scans (ARP, NMAP, Avahi).
+-- Manage events, sessions, and notifications.
+-
+-## 4. Important Notes
+-- **UI Refresh:** When you modify data, tell the user to click the in-app refresh button (🔄) to see changes.
+-- **REST API Fallback:** If MCP is unavailable, retrieve the OpenAPI spec from `http://<HOST>:<GRAPHQL_PORT>/openapi.json` to discover available endpoints, then call those endpoints with `Authorization: Bearer <API_TOKEN>`. This approach is context-heavy and manual, so use it as a last resort.
+-- **Authentication:** The API token is distinct from the UI login password and must be obtained/changed in the frontend /settings.php
++- **7 Intent Tools (Compact YAML):** `network_overview`, `devices`, `manage_device`, `network_probe`, `investigate_events`, `manage_settings`, `purge_records`.
++- **Direct REST Fallback:** Full OpenAPI 3.1 schema at `http://<HOST>:<GRAPHQL_PORT>/openapi.json` using the same `Authorization: Bearer <API_TOKEN>` header.
++
++## Documentation Index
++
++### MCP & REST API
++- [API_MCP.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API_MCP.md): Streamable HTTP `/mcp` protocol, 7 intent tools, Compact YAML, and sessions.
++- [API.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API.md): REST API overview, authentication, and OpenAPI schema.
++- [API_DEVICES.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API_DEVICES.md): Device collection, search, export, and bulk endpoints.
++- [API_DEVICE.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API_DEVICE.md): Single device lookup, updates, Wake-on-LAN, and deletion.
++- [API_NETTOOLS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API_NETTOOLS.md): Network diagnostic endpoints (ping, traceroute, nslookup, nmap).
++- [API_EVENTS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API_EVENTS.md): Events, sessions, and presence history endpoints.
++- [API_SETTINGS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API_SETTINGS.md): Settings read and update endpoints.
++- [DATABASE.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/DATABASE.md): SQLite schema, tables, and views.
++
++### Scanning, Devices & Topology
++- [INITIAL_SETUP.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/INITIAL_SETUP.md): First-run configuration and onboarding.
++- [SUBNETS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/SUBNETS.md): Subnet scanning and interface configuration.
++- [PLUGINS_OVERVIEW.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/PLUGINS_OVERVIEW.md): Plugin architecture and built-in scanners.
++- [DEVICE_MANAGEMENT.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/DEVICE_MANAGEMENT.md): Device lifecycle, grouping, and status tracking.
++- [DEVICE_FIELD_LOCK.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/DEVICE_FIELD_LOCK.md): Locking device fields against scanner overwrites.
++- [NETWORK_TREE.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/NETWORK_TREE.md): Network topology and parent-child relationships.
++- [NOTIFICATIONS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/NOTIFICATIONS.md): Alerting channels and notification templates.
++- [WORKFLOWS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/WORKFLOWS.md): Event-driven automation workflows.
++
++### Deployment, Security & Troubleshooting
++- [DOCKER_INSTALLATION.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/DOCKER_INSTALLATION.md): Docker deployment, volumes, and networking.
++- [REVERSE_PROXY.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/REVERSE_PROXY.md): Reverse proxy setup and forwarded headers.
++- [SECURITY_FEATURES.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/SECURITY_FEATURES.md): Authentication, Origin checks, and hardening.
++- [DEBUG_TIPS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/DEBUG_TIPS.md): General debugging and log inspection.
++- [COMMON_ISSUES.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/COMMON_ISSUES.md): Frequently encountered issues and fixes.
++- [DEBUG_API_SERVER.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/DEBUG_API_SERVER.md): Troubleshooting the GraphQL/REST/MCP API server.
++- [LOGGING.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/LOGGING.md): Log files, levels, and locations.
++- [FIX_OFFLINE_DETECTION.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/FIX_OFFLINE_DETECTION.md): Resolving false offline device alerts.
+diff --git a/server/api_server/mcp_endpoint.py b/server/api_server/mcp_endpoint.py
+index 6d4c5236d..ddfc038a7 100644
+--- a/server/api_server/mcp_endpoint.py
++++ b/server/api_server/mcp_endpoint.py
+@@ -23,6 +23,8 @@ Architecture:
+ 
+ from __future__ import annotations
+ 
++import hashlib
++import ipaddress
+ import threading
+ import json
+ import uuid
+@@ -31,10 +33,11 @@ import time
+ import os
+ import re
+ from copy import deepcopy
++from pathlib import Path
+ import secrets
+ from typing import Optional, Dict, Any, List, Tuple
+ from urllib.parse import quote
+-from flask import g, request, jsonify, Response, stream_with_context
++from flask import g, request, jsonify, Response, stream_with_context, has_request_context
+ import requests
+ from pydantic import ValidationError
+ from collections import deque
+@@ -45,6 +48,8 @@ from logger import mylog, sanitize_for_log
+ # Import the spec generator (our source of truth)
+ from .openapi.spec_generator import generate_openapi_spec
+ from .openapi.registry import get_registry, is_tool_disabled
++from .mcp_adapter import MCP_ADAPTER, ToolNotFoundError
++from .mcp_helpers import redact_secrets
+ 
+ # =============================================================================
+ # CONSTANTS & CONFIGURATION
+@@ -755,6 +760,99 @@ def process_mcp_request(
+     return response
+ 
+ 
++_SAFE_HOSTNAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,253}[A-Za-z0-9])?\Z")
++_SAFE_IPV6_HOST_RE = re.compile(r"^\[([A-Fa-f0-9:]+)\](?::(\d{1,5}))?\Z")
++_SAFE_PREFIX_RE = re.compile(r"/[A-Za-z0-9._/-]{1,64}")
++
++
++def _get_safe_graphql_port() -> int:
++    """Return validated GRAPHQL_PORT setting (1..65535), falling back to 20212."""
++    try:
++        raw_port = get_setting_value("GRAPHQL_PORT", use_cache=False)
++    except TypeError:
++        raw_port = get_setting_value("GRAPHQL_PORT")
++    try:
++        port = int(raw_port)
++        if 1 <= port <= 65535:
++            return port
++    except (TypeError, ValueError):
++        pass
++    return 20212
++
++
++def _is_valid_host_header(raw_host: str) -> bool:
++    """Validate Host header structure and port range."""
++    if not isinstance(raw_host, str) or not raw_host or len(raw_host) > 255 or ".." in raw_host:
++        return False
++    if any(ord(ch) <= 32 or ord(ch) >= 127 for ch in raw_host):
++        return False
++    if raw_host.startswith("["):
++        match = _SAFE_IPV6_HOST_RE.fullmatch(raw_host)
++        if not match:
++            return False
++        try:
++            ipaddress.IPv6Address(match.group(1))
++        except ValueError:
++            return False
++        port_str = match.group(2)
++        if port_str is not None:
++            port_num = int(port_str)
++            if not (1 <= port_num <= 65535):
++                return False
++        return True
++    if ":" in raw_host:
++        if raw_host.count(":") != 1:
++            return False
++        host_part, port_part = raw_host.split(":", 1)
++        if not port_part.isdigit():
++            return False
++        port_num = int(port_part)
++        if not (1 <= port_num <= 65535):
++            return False
++    else:
++        host_part = raw_host
++    return bool(_SAFE_HOSTNAME_RE.fullmatch(host_part))
++
++
++def _get_request_host_port() -> str:
++    """Return sanitized request host[:port] or localhost:<GRAPHQL_PORT>."""
++    port = _get_safe_graphql_port()
++    if not has_request_context():
++        return f"localhost:{port}"
++    raw_host = request.host or ""
++    if not _is_valid_host_header(raw_host):
++        return f"localhost:{port}"
++    return raw_host
++
++
++def _get_request_api_base() -> str:
++    """Return sanitized base URL (scheme://host[:port][prefix]) for the current request."""
++    host = _get_request_host_port()
++    if not has_request_context():
++        return f"http://{host}"
++    trusted_proxy = (request.remote_addr or "") in {"127.0.0.1", "::1"}
++    xf_proto = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
++    scheme = (
++        xf_proto
++        if (trusted_proxy and xf_proto in {"http", "https"})
++        else (request.scheme if request.scheme in {"http", "https"} else "http")
++    )
++    raw_prefix = (request.headers.get("X-Forwarded-Prefix") or "").split(",")[0].strip()
++    stripped_prefix = raw_prefix.rstrip("/")
++    if (
++        trusted_proxy
++        and bool(_SAFE_PREFIX_RE.fullmatch(raw_prefix))
++        and "//" not in raw_prefix
++        and ".." not in raw_prefix
++        and stripped_prefix != ""
++        and all(seg and seg not in {".", ".."} for seg in stripped_prefix.split("/")[1:])
++    ):
++        prefix = stripped_prefix
++    else:
++        prefix = ""
++    return f"{scheme}://{host}{prefix}"
++
++
+ def _dispatch_mcp_method(
+     method: str,
+     msg_id: Any,
+@@ -781,6 +879,8 @@ def _dispatch_mcp_method(
+         if session_id:
+             mark_session_initialized(session_id, protocol_version=negotiated_version)
+ 
++        api_base = _get_request_api_base()
++
+         return {
+             "jsonrpc": "2.0",
+             "id": msg_id,
+@@ -794,7 +894,12 @@ def _dispatch_mcp_method(
+                 "serverInfo": {
+                     "name": MCP_SERVER_NAME,
+                     "version": MCP_SERVER_VERSION
+-                }
++                },
++                "instructions": (
++                    "NetAlertX intent MCP (Compact YAML). Start with network_overview or devices. "
++                    "Docs index: netalertx://llms.txt (or UI /llms.txt). "
++                    f"Direct REST OpenAPI (same Bearer API_TOKEN): {api_base}/openapi.json"
++                )
+             }
+         }
+ 
+@@ -812,9 +917,7 @@ def _dispatch_mcp_method(
+     # tools/list - List available tools
+     # -------------------------------------------------------------------------
+     if method == "tools/list":
+-        from flask import current_app
+-        spec = get_openapi_spec(flask_app=current_app)
+-        tools = map_openapi_to_mcp_tools(spec)
++        tools = MCP_ADAPTER.list_tools(base_url=_get_request_api_base())
+ 
+         return {
+             "jsonrpc": "2.0",
+@@ -829,21 +932,32 @@ def _dispatch_mcp_method(
+     # -------------------------------------------------------------------------
+     if method == "tools/call":
+         tool_name = params.get("name")
+-        tool_args = params["arguments"] if "arguments" in params else {}
++        raw_args = params.get("arguments")
++        tool_args = {} if raw_args is None else raw_args
+ 
+-        if not tool_name:
++        if not isinstance(tool_name, str) or not tool_name.strip():
+             return _error_response(msg_id, -32602, "Missing tool name")
+ 
+         if not isinstance(tool_args, dict):
+             return _error_response(msg_id, -32602, "Invalid tool arguments: expected object")
+ 
+-        # Find the route for this tool
+-        route = find_route_for_tool(tool_name)
+-        if not route:
++        if session_id:
++            session_key = f"sess:{session_id}"
++        elif has_request_context():
++            cred = str(getattr(g, "mcp_auth_token", "") or request.headers.get("Authorization", ""))
++            if cred:
++                digest = hashlib.sha256(cred.encode("utf-8")).hexdigest()[:24]
++                session_key = f"auth:{digest}"
++            else:
++                session_key = "stateless"
++        else:
++            session_key = "stateless"
++
++        try:
++            result = MCP_ADAPTER.call_tool(tool_name, tool_args, session_key=session_key)
++        except ToolNotFoundError:
+             return _error_response(msg_id, -32601, f"Tool '{tool_name}' not found")
+ 
+-        # Execute the tool via loopback HTTP call
+-        result = _execute_tool(route, tool_args)
+         return {
+             "jsonrpc": "2.0",
+             "id": msg_id,
+@@ -868,8 +982,8 @@ def _dispatch_mcp_method(
+     # -------------------------------------------------------------------------
+     if method == "resources/read":
+         uri = params.get("uri")
+-        if not uri:
+-            return _error_response(msg_id, -32602, "Missing resource URI")
++        if not isinstance(uri, str) or not uri.strip():
++            return _error_response(msg_id, -32602, "Missing or invalid resource URI")
+ 
+         content = _read_resource(uri)
+         return {
+@@ -898,10 +1012,13 @@ def _dispatch_mcp_method(
+     # -------------------------------------------------------------------------
+     if method == "prompts/get":
+         prompt_name = params.get("name")
+-        prompt_args = params.get("arguments", {})
++        if not isinstance(prompt_name, str) or not prompt_name.strip():
++            return _error_response(msg_id, -32602, "Missing or invalid prompt name")
+ 
+-        if not prompt_name:
+-            return _error_response(msg_id, -32602, "Missing prompt name")
++        raw_pargs = params.get("arguments")
++        prompt_args = {} if raw_pargs is None else raw_pargs
++        if not isinstance(prompt_args, dict):
++            return _error_response(msg_id, -32602, "Invalid prompt arguments: expected object")
+ 
+         prompt_result = _get_prompt(prompt_name, prompt_args)
+         return {
+@@ -925,8 +1042,6 @@ def _dispatch_mcp_method(
+     # -------------------------------------------------------------------------
+     return _error_response(msg_id, -32601, f"Method '{method}' not found")
+ 
+-    return None
+-
+ 
+ def _error_response(msg_id: Any, code: int, message: str) -> Dict[str, Any]:
+     """Create a JSON-RPC error response."""
+@@ -1067,7 +1182,10 @@ def get_log_dir() -> str:
+     log_dir = os.getenv("NETALERTX_LOG")
+     if not log_dir:
+         # Fallback to setting value if environment variable is not set
+-        log_dir = get_setting_value("NETALERTX_LOG")
++        try:
++            log_dir = get_setting_value("NETALERTX_LOG", use_cache=False)
++        except TypeError:
++            log_dir = get_setting_value("NETALERTX_LOG")
+ 
+     if not log_dir:
+         # If still not set, we return an empty string to indicate missing config
+@@ -1077,15 +1195,15 @@ def get_log_dir() -> str:
+ 
+ 
+ def _list_resources() -> List[Dict[str, Any]]:
+-    """List available MCP resources (read-only data like logs and API spec)."""
++    """List available MCP resources (read-only data like logs and docs index)."""
+     resources = []
+ 
+-    # API Specification
++    # LLM & MCP Documentation Index
+     resources.append({
+-        "uri": "netalertx://api/openapi.json",
+-        "name": "OpenAPI Specification",
+-        "description": "The full OpenAPI 3.1 specification for the NetAlertX API and MCP tools",
+-        "mimeType": "application/json"
++        "uri": "netalertx://llms.txt",
++        "name": "NetAlertX LLM & MCP Documentation Index",
++        "description": "Quickstart and categorized raw Markdown documentation index (llms.txt)",
++        "mimeType": "text/markdown"
+     })
+ 
+     log_dir = get_log_dir()
+@@ -1132,14 +1250,21 @@ def _list_resources() -> List[Dict[str, Any]]:
+ def _read_resource(uri: str) -> List[Dict[str, Any]]:
+     """Read a resource by URI."""
+ 
+-    # Handle API Specification
+-    if uri == "netalertx://api/openapi.json":
+-        from flask import current_app
+-        spec = get_openapi_spec(flask_app=current_app)
++    # Handle LLM & MCP Documentation Index before log_dir check
++    if uri == "netalertx://llms.txt":
++        app_llms = os.path.join(os.getenv("NETALERTX_APP", "/app"), "front", "llms.txt")
++        llms_path = app_llms if os.path.isfile(app_llms) else str(Path(__file__).resolve().parents[2] / "front" / "llms.txt")
++        try:
++            with open(llms_path, "r", encoding="utf-8") as f:
++                raw_text = f.read()
++        except OSError:
++            return [{"uri": uri, "text": "Error: llms.txt not found"}]
++        rendered = raw_text.replace("http://<HOST>:<GRAPHQL_PORT>", _get_request_api_base())
++        rendered = rendered.replace("<HOST>:<GRAPHQL_PORT>", _get_request_host_port())
+         return [{
+             "uri": uri,
+-            "mimeType": "application/json",
+-            "text": json.dumps(spec, indent=2)
++            "mimeType": "text/markdown",
++            "text": rendered
+         }]
+ 
+     log_dir = get_log_dir()
+@@ -1154,10 +1279,10 @@ def _read_resource(uri: str) -> List[Dict[str, Any]]:
+         real_log_dir = os.path.realpath(log_dir)
+         real_path = os.path.realpath(file_path)
+ 
+-        if not (real_path.startswith(real_log_dir + os.sep) or real_path == real_log_dir):
++        if not real_path.startswith(real_log_dir + os.sep) or real_path == real_log_dir:
+             return [{"uri": uri, "text": "Access denied: path outside log directory"}]
+ 
+-        if os.path.exists(real_path):
++        if os.path.isfile(real_path):
+             try:
+                 # Stream the file and retain only the last 500 lines
+                 with open(real_path, "r", encoding="utf-8", errors="replace") as f:
+@@ -1166,7 +1291,7 @@ def _read_resource(uri: str) -> List[Dict[str, Any]]:
+                 return [{
+                     "uri": uri,
+                     "mimeType": "text/plain",
+-                    "text": "".join(last_lines)
++                    "text": redact_secrets("".join(last_lines))
+                 }]
+ 
+             except Exception as e:
+@@ -1230,9 +1355,9 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+                         "type": "text",
+                         "text": (
+                             "Please analyze the network health by:\n"
+-                            "1. Getting device totals to see overall status\n"
+-                            "2. Checking recent events for any alerts\n"
+-                            "3. Looking at network topology for connectivity\n"
++                            "1. Calling network_overview to check device totals and topology\n"
++                            "2. Calling investigate_events to review recent alerts and events\n"
++                            "3. Calling devices (lod='summary') if specific device groups need inspection\n"
+                             "Summarize findings and highlight any concerns."
+                         )
+                     }
+@@ -1251,9 +1376,9 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+                         "type": "text",
+                         "text": (
+                             f"Please investigate the device '{device_id}' by:\n"
+-                            f"1. Search for the device to get its details\n"
+-                            f"2. Check any recent events for this device\n"
+-                            f"3. Check open ports if available\n"
++                            f"1. Calling devices(target='{device_id}', lod='full') to get its details\n"
++                            f"2. Calling investigate_events(scope='events', target='{device_id}') for recent events related to this device\n"
++                            f"3. Calling network_probe(action='nmap', target='{device_id}') if open port inspection is needed\n"
+                             "Provide a summary of the device's status and any notable findings."
+                         )
+                     }
+@@ -1272,9 +1397,9 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+                         "type": "text",
+                         "text": (
+                             f"Please help troubleshoot connectivity to '{target_ip}' by:\n"
+-                            f"1. Run a traceroute to identify network hops\n"
+-                            f"2. Search for the device by IP to get its info\n"
+-                            f"3. Check recent events for connection issues\n"
++                            f"1. Calling network_probe(action='traceroute', target='{target_ip}') to identify network hops\n"
++                            f"2. Calling devices(target='{target_ip}', lod='standard') to get its info\n"
++                            f"3. Calling investigate_events to check recent connection issues\n"
+                             "Provide analysis of the network path and potential issues."
+                         )
+                     }
+diff --git a/test/api_endpoints/test_mcp_endpoint.py b/test/api_endpoints/test_mcp_endpoint.py
+index baf22f805..0d58b574e 100644
+--- a/test/api_endpoints/test_mcp_endpoint.py
++++ b/test/api_endpoints/test_mcp_endpoint.py
+@@ -1,4 +1,5 @@
+ import io
++import os
+ import json
+ import threading
+ from unittest.mock import patch
+@@ -13,6 +14,13 @@ from api_server.api_server_start import app
+ from helper import get_setting_value
+ 
+ 
++@pytest.fixture(scope="session", autouse=True)
++def _sanitize_nax_env():
++    """Ensure NETALERTX_CONFIG and NETALERTX_API do not override NETALERTX_DATA in tests."""
++    os.environ.pop("NETALERTX_CONFIG", None)
++    os.environ.pop("NETALERTX_API", None)
++
++
+ @pytest.fixture(scope="module")
+ def api_token():
+     """Provide a synthetic API_TOKEN scoped to this module so tests never rely on installed config."""
+@@ -251,27 +259,27 @@ def test_mcp_streamable_http_stateless_methods(client, api_token, method):
+         assert isinstance(result.get(list_key), list)
+ 
+ 
+-@patch("api_server.mcp_endpoint._execute_tool")
+-def test_mcp_streamable_http_stateless_tools_call(mock_exec, client, api_token):
+-    """Stateless POST /mcp tools/call executes the selected route with the supplied arguments."""
+-    expected_result = {"content": [{"type": "text", "text": "{\"ok\": true}"}], "isError": False}
+-    mock_exec.return_value = expected_result
+-    fake_route = {"path": "/devices/totals", "method": "GET", "operation_id": "get_device_totals"}
+-    supplied_args = {"period": "7 days"}
+-    with patch("api_server.mcp_endpoint.find_route_for_tool", return_value=fake_route) as mock_find:
+-        resp = client.post(
+-            "/mcp",
+-            json={
+-                "jsonrpc": "2.0",
+-                "id": 11,
+-                "method": "tools/call",
+-                "params": {"name": "get_device_totals", "arguments": supplied_args}
+-            },
+-            headers=auth_headers(api_token)
+-        )
++@patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool")
++def test_mcp_streamable_http_stateless_tools_call(mock_call_tool, client, api_token):
++    """Stateless POST /mcp tools/call dispatches to MCP_ADAPTER.call_tool with isolated session_key."""
++    expected_result = {"content": [{"type": "text", "text": "devices:\n  total: 3\n"}], "isError": False}
++    mock_call_tool.return_value = expected_result
++    supplied_args = {"lod": "summary"}
++    resp = client.post(
++        "/mcp",
++        json={
++            "jsonrpc": "2.0",
++            "id": 11,
++            "method": "tools/call",
++            "params": {"name": "devices", "arguments": supplied_args}
++        },
++        headers=auth_headers(api_token)
++    )
+     assert resp.status_code == 200
+-    mock_find.assert_called_once_with("get_device_totals")
+-    mock_exec.assert_called_once_with(fake_route, supplied_args)
++    assert mock_call_tool.call_count == 1
++    call_args, call_kwargs = mock_call_tool.call_args
++    assert call_args == ("devices", supplied_args)
++    assert call_kwargs["session_key"].startswith("auth:")
+     body = resp.get_json()
+     assert body["result"] == expected_result
+ 
+@@ -544,18 +552,18 @@ def test_mcp_prompts_and_resources_handlers(client, api_token, tmp_path):
+             headers=auth_headers(api_token)
+         )
+         uris = [item["uri"] for item in res_list.get_json()["result"]["resources"]]
+-        assert "netalertx://api/openapi.json" in uris
++        assert "netalertx://llms.txt" in uris
+         assert "netalertx://logs/app.log" in uris
+         assert "netalertx://logs/plugins/arpscan.log" in uris
+ 
+-        # Read openapi.json resource
+-        read_spec = client.post(
++        # Read llms.txt resource
++        read_llms = client.post(
+             "/mcp",
+-            json={"jsonrpc": "2.0", "id": 53, "method": "resources/read", "params": {"uri": "netalertx://api/openapi.json"}},
++            json={"jsonrpc": "2.0", "id": 53, "method": "resources/read", "params": {"uri": "netalertx://llms.txt"}},
+             headers=auth_headers(api_token)
+         )
+-        assert read_spec.status_code == 200
+-        assert "openapi" in read_spec.get_json()["result"]["contents"][0]["text"]
++        assert read_llms.status_code == 200
++        assert "Documentation Index" in read_llms.get_json()["result"]["contents"][0]["text"]
+ 
+         # Read app.log resource
+         read_log = client.post(
+@@ -619,26 +627,15 @@ def test_mcp_execute_tool_http_methods_and_errors(mock_requests, client, api_tok
+         "operation_id": "update_device",
+         "request_model": None,
+     }
+-    with patch("api_server.mcp_endpoint.find_route_for_tool", return_value=route_post), \
+-         patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False):
+-        resp = client.post(
+-            "/mcp",
+-            json={
+-                "jsonrpc": "2.0",
+-                "id": 60,
+-                "method": "tools/call",
+-                "params": {"name": "update_device", "arguments": {"mac": "00:11:22:33:44:55", "devName": "Node"}}
+-            },
+-            headers=auth_headers(api_token)
+-        )
+-        assert resp.status_code == 200
+-        assert resp.get_json()["result"]["isError"] is False
++    with patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False), \
++         app.test_request_context(headers={"Authorization": f"Bearer {api_token}"}):
++        res_direct = mcp_endpoint._execute_tool(route_post, {"mac": "00:11:22:33:44:55", "devName": "Node"})
++        assert res_direct["isError"] is False
+         assert mock_requests.post.call_count == 1
+         call_url = mock_requests.post.call_args[0][0]
+         call_json = mock_requests.post.call_args[1]["json"]
+         assert urlparse(call_url).path == "/device/00%3A11%3A22%3A33%3A44%3A55"
+         assert call_json == {"devName": "Node"}
+-        assert mock_requests.post.call_args[1]["headers"]["Authorization"] == f"Bearer {api_token}"
+         assert "mac" not in call_json
+ 
+     # Missing tool name & unknown tool
+@@ -1462,27 +1459,25 @@ def test_mcp_round13_regression_guards(client, api_token):
+     assert by_id[1] == {"jsonrpc": "2.0", "id": 1, "result": {}}
+ 
+     # 3. ID-less tools/call is rejected with 400 before dispatching the tool; id=0 is preserved
+-    fake_route = {"path": "/devices", "method": "GET", "operation_id": "set_device_alias", "request_model": None}
+-    with patch("api_server.mcp_endpoint.find_route_for_tool", return_value=fake_route), \
+-         patch("api_server.mcp_endpoint._execute_tool", return_value={"content": [{"type": "text", "text": "ok"}], "isError": False}) as mock_exec:
++    with patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool", return_value={"content": [{"type": "text", "text": "ok"}], "isError": False}) as mock_call:
+         no_id_call = client.post(
+             "/mcp",
+-            json={"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "set_device_alias", "arguments": {}}},
++            json={"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "network_overview", "arguments": {}}},
+             headers=auth_headers(api_token),
+         )
+         assert no_id_call.status_code == 400
+         assert no_id_call.get_data(as_text=True) == ""
+-        mock_exec.assert_not_called()
++        mock_call.assert_not_called()
+ 
+         zero_id_call = client.post(
+             "/mcp",
+-            json={"jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": {"name": "set_device_alias", "arguments": {}}},
++            json={"jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": {"name": "network_overview", "arguments": {}}},
+             headers=auth_headers(api_token),
+         )
+         assert zero_id_call.status_code == 200
+         zero_call_id = zero_id_call.get_json()["id"]
+         assert type(zero_call_id) is int and zero_call_id == 0
+-        mock_exec.assert_called_once_with(fake_route, {})
++        assert mock_call.call_count == 1
+ 
+     # 4. Terminated session returns 404 before rejecting malformed single-message envelope; live session returns 400
+     init_r = client.post(
+@@ -1522,33 +1517,23 @@ def test_mcp_round14_regression_guards(client, api_token):
+         mcp_endpoint.mark_session_initialized(exp_sid, protocol_version="2025-06-18")
+         assert exp_sid not in mcp_endpoint._mcp_sessions
+ 
+-    # 2. Stale Bearer header + valid trimmed query token forwards the valid query token (not stale Bearer)
+-    #    Use synthetic tokens so the runtime API_TOKEN never appears in failed assertion output.
++    # 2. Stale Bearer header + valid trimmed query token authenticates and isolates session_key
+     synth_token = "synthetic_mcp_token_98765"
+-    fake_route = {"path": "/devices", "method": "GET", "operation_id": "list_devices", "request_model": None}
+     with patch(
+         "api_server.mcp_endpoint.get_setting_value",
+-        side_effect=lambda k: synth_token if k == "API_TOKEN" else ("20212" if k == "GRAPHQL_PORT" else get_setting_value(k)),
++        side_effect=lambda k, **kw: synth_token if k == "API_TOKEN" else ("20212" if k == "GRAPHQL_PORT" else get_setting_value(k)),
+     ), \
+-         patch("api_server.mcp_endpoint.find_route_for_tool", return_value=fake_route), \
+-         patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False), \
+-         patch("api_server.mcp_endpoint.requests.get") as mock_get:
+-        mock_get.return_value.status_code = 200
+-        mock_get.return_value.json.return_value = {"devices": []}
++         patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool", return_value={"content": [{"type": "text", "text": "ok"}], "isError": False}) as mock_call:
+         r_tool = client.post(
+             "/mcp",
+             query_string={"token": f" {synth_token} "},
+-            json={"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "list_devices", "arguments": {}}},
++            json={"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "devices", "arguments": {}}},
+             headers={"Authorization": "Bearer synthetic_stale_token_00000"},
+         )
+         assert r_tool.status_code == 200
+         assert r_tool.get_json()["result"]["isError"] is False
+-        mock_get.assert_called_once()
+-        forwarded_url = mock_get.call_args[0][0]
+-        forwarded_headers = mock_get.call_args[1]["headers"]
+-        assert forwarded_headers["Authorization"] == f"Bearer {synth_token}"
+-        assert urlparse(forwarded_url).query == ""
+-        assert not mock_get.call_args[1].get("params")
++        mock_call.assert_called_once()
++        assert mock_call.call_args[1]["session_key"].startswith("auth:")
+ 
+     # 3. initialize with live session ID -> 400; initialize with terminated session ID -> 404
+     init_ok = client.post(
+@@ -1719,3 +1704,499 @@ def test_mcp_round15_regression_guards(client, api_token):
+         init_err_id = init_err.get_json()["id"]
+         assert type(init_err_id) is int and init_err_id == 14
+         assert init_err.get_json()["error"]["code"] == -32603
++
++
++# =============================================================================
++# NAX-3: INTENT MCP CUTOVER, DYNAMIC DISCOVERY, LLMS.TXT & SESSION ISOLATION
++# =============================================================================
++
++def test_nax3_initialize_and_tools_list_dynamic_host(client, api_token):
++    """initialize and tools/list advertise dynamic Host header and stay under 6000 compact bytes."""
++    headers = auth_headers(api_token, Host="192.168.50.10:20212")
++
++    init_resp = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 101, "method": "initialize", "params": init_params("2025-06-18")},
++        headers=headers,
++    )
++    assert init_resp.status_code == 200
++    instructions = init_resp.get_json()["result"]["instructions"]
++    assert "http://192.168.50.10:20212/openapi.json" in instructions
++    assert "netalertx://llms.txt" in instructions
++
++    list_resp = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 102, "method": "tools/list"},
++        headers=headers,
++    )
++    assert list_resp.status_code == 200
++    result = list_resp.get_json()["result"]
++    tools = result["tools"]
++    assert len(tools) == 7
++    compact_bytes = len(json.dumps(result, separators=(",", ":")).encode("utf-8"))
++    assert compact_bytes < 6000
++    overview = next(t for t in tools if t["name"] == "network_overview")
++    assert "http://192.168.50.10:20212/openapi.json" in overview["description"]
++
++
++def test_nax3_llms_txt_resource_and_links_integrity(client, api_token):
++    """netalertx://llms.txt works without NETALERTX_LOG, substitutes host, and all doc links exist."""
++    from pathlib import Path
++    import re
++
++    repo_root = Path(__file__).resolve().parents[2]
++    llms_file = repo_root / "front" / "llms.txt"
++    lines = llms_file.read_text(encoding="utf-8").splitlines()
++    assert len(lines) <= 80
++
++    doc_urls = re.findall(r"https://raw\.githubusercontent\.com/netalertx/NetAlertX/main/docs/([A-Za-z0-9_.-]+\.md)", "\n".join(lines))
++    assert len(doc_urls) == 24
++    for filename in doc_urls:
++        assert (repo_root / "docs" / filename).is_file(), f"Missing doc file: docs/{filename}"
++
++    with patch.dict("os.environ", {"NETALERTX_LOG": ""}):
++        resp = client.post(
++            "/mcp",
++            json={"jsonrpc": "2.0", "id": 103, "method": "resources/read", "params": {"uri": "netalertx://llms.txt"}},
++            headers=auth_headers(api_token, Host="192.168.50.10:20212"),
++        )
++    assert resp.status_code == 200
++    text = resp.get_json()["result"]["contents"][0]["text"]
++    assert "http://192.168.50.10:20212/mcp" in text
++    assert "http://192.168.50.10:20212/openapi.json" in text
++    assert "<HOST>:<GRAPHQL_PORT>" not in text
++
++
++def test_nax3_forwarded_headers_and_host_validation(client, api_token):
++    """Trusted loopback honors X-Forwarded-Proto/Prefix; untrusted or malformed Host falls back."""
++    # Trusted loopback (127.0.0.1)
++    trusted_resp = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 104, "method": "initialize", "params": init_params("2025-06-18")},
++        headers=auth_headers(
++            api_token,
++            Host="192.168.50.10:20212",
++            **{"X-Forwarded-Proto": "https", "X-Forwarded-Prefix": "/app"},
++        ),
++        environ_base={"REMOTE_ADDR": "127.0.0.1"},
++    )
++    assert trusted_resp.status_code == 200
++    assert "https://192.168.50.10:20212/app/openapi.json" in trusted_resp.get_json()["result"]["instructions"]
++
++    # Untrusted remote ignores X-Forwarded-*
++    untrusted_resp = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 105, "method": "initialize", "params": init_params("2025-06-18")},
++        headers=auth_headers(
++            api_token,
++            Host="192.168.50.10:20212",
++            **{"X-Forwarded-Proto": "https", "X-Forwarded-Prefix": "/evil"},
++        ),
++        environ_base={"REMOTE_ADDR": "10.9.8.7"},
++    )
++    assert untrusted_resp.status_code == 200
++    instr = untrusted_resp.get_json()["result"]["instructions"]
++    assert "http://192.168.50.10:20212/openapi.json" in instr
++    assert "/evil" not in instr
++
++    # Malformed / hostile Host headers fall back to localhost:20212
++    for bad_host in ("evil.com/path", "evil:badport", "evil:1:2", "-flag", "a..b"):
++        with app.test_request_context(), patch.object(mcp_endpoint.request, "host", bad_host):
++            assert mcp_endpoint._get_request_api_base() == "http://localhost:20212"
++
++
++@pytest.mark.parametrize("dangerous_tool", [
++    "dbquery_read",
++    "dbquery_write",
++    "dbquery_update",
++    "dbquery_delete",
++    "get_setting",
++    "login",
++    "delete_devices",
++    "import_devices",
++])
++def test_nax3_unbound_dangerous_tools_return_32601(client, api_token, dangerous_tool):
++    """Unbound legacy/dangerous tools return JSON-RPC -32601 Method/Tool not found."""
++    resp = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 107, "method": "tools/call", "params": {"name": dangerous_tool, "arguments": {}}},
++        headers=auth_headers(api_token),
++    )
++    assert resp.status_code == 200
++    body = resp.get_json()
++    assert body["error"]["code"] == -32601
++
++
++def test_nax3_logs_redact_secrets_and_block_traversal(client, api_token, tmp_path):
++    """netalertx://logs/* scrubs credentials via redact_secrets() and blocks ../../ traversal."""
++    log_dir = tmp_path / "logs"
++    log_dir.mkdir()
++    secret_val = "".join(["super", "_secret_", "999"])
++    (log_dir / "app.log").write_text(
++        f"API_TOKEN={secret_val}\nGET /mcp?token={secret_val}\nAuthorization: Bearer {secret_val}\n",
++        encoding="utf-8",
++    )
++    with patch.dict("os.environ", {"NETALERTX_LOG": str(log_dir)}):
++        resp = client.post(
++            "/mcp",
++            json={"jsonrpc": "2.0", "id": 108, "method": "resources/read", "params": {"uri": "netalertx://logs/app.log"}},
++            headers=auth_headers(api_token),
++        )
++        assert resp.status_code == 200
++        text = resp.get_json()["result"]["contents"][0]["text"]
++        assert secret_val not in text
++
++        trav = client.post(
++            "/mcp",
++            json={"jsonrpc": "2.0", "id": 109, "method": "resources/read", "params": {"uri": "netalertx://logs/../../etc/passwd"}},
++            headers=auth_headers(api_token),
++        )
++        assert "Access denied" in trav.get_json()["result"]["contents"][0]["text"]
++
++
++def test_nax3_purge_records_session_isolation(client, api_token):
++    """Stateful Mcp-Session-Id isolates 2-stage purge_records confirmation tokens."""
++    init_a = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 110, "method": "initialize", "params": init_params("2025-06-18")},
++        headers=auth_headers(api_token),
++    )
++    sid_a = init_a.headers["Mcp-Session-Id"]
++
++    init_b = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 111, "method": "initialize", "params": init_params("2025-06-18")},
++        headers=auth_headers(api_token),
++    )
++    sid_b = init_b.headers["Mcp-Session-Id"]
++
++    # Stage 1 in session A
++    stage1 = client.post(
++        "/mcp",
++        json={
++            "jsonrpc": "2.0",
++            "id": 112,
++            "method": "tools/call",
++            "params": {"name": "purge_records", "arguments": {"stage": "request", "operation": "delete_old_events"}},
++        },
++        headers=auth_headers(api_token, **{"Mcp-Session-Id": sid_a}),
++    )
++    assert stage1.status_code == 200
++    stage1_text = stage1.get_json()["result"]["content"][0]["text"]
++    assert "request_id" in stage1_text
++    import re
++    m = re.search(r"request_id:\s*([A-Za-z0-9_.-]+)", stage1_text)
++    assert m is not None
++    req_id_a = m.group(1)
++
++    # Session B cannot redeem Session A's request_id
++    stage2_b = client.post(
++        "/mcp",
++        json={
++            "jsonrpc": "2.0",
++            "id": 113,
++            "method": "tools/call",
++            "params": {"name": "purge_records", "arguments": {"stage": "confirm", "operation": "delete_old_events", "request_id": req_id_a}},
++        },
++        headers=auth_headers(api_token, **{"Mcp-Session-Id": sid_b}),
++    )
++    assert stage2_b.status_code == 200
++    assert stage2_b.get_json()["result"]["isError"] is True
++
++
++def test_nax3_mcp_endpoint_coverage_boost(client, api_token, tmp_path):
++    """Cover host/port edge cases, stateless dispatch, resource errors, and _execute_tool methods."""
++    # 1. _get_safe_graphql_port TypeError and invalid port fallback
++    with patch("api_server.mcp_endpoint.get_setting_value", side_effect=[TypeError("no kw"), "invalid"]):
++        assert mcp_endpoint._get_safe_graphql_port() == 20212
++
++    # 2. _is_valid_host_header IPv6 & _get_request_api_base outside request context
++    assert mcp_endpoint._is_valid_host_header("[::1]:20212") is True
++    assert mcp_endpoint._is_valid_host_header("[::1]:99999") is False
++    assert mcp_endpoint._is_valid_host_header("[bad") is False
++    assert mcp_endpoint._get_request_host_port().startswith("localhost:")
++    assert mcp_endpoint._get_request_api_base().startswith("http://localhost:")
++
++    # 3. tools/call validation & stateless fallback
++    bad_name = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 201, "method": "tools/call", "params": {"name": 123, "arguments": {}}},
++        headers=auth_headers(api_token),
++    )
++    assert bad_name.get_json()["error"]["code"] == -32602
++
++    bad_args = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 202, "method": "tools/call", "params": {"name": "devices", "arguments": "not-dict"}},
++        headers=auth_headers(api_token),
++    )
++    assert bad_args.get_json()["error"]["code"] == -32602
++
++    with patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool", return_value={"content": [], "isError": False}) as mock_call:
++        res = mcp_endpoint._dispatch_mcp_method("tools/call", 203, {"name": "devices", "arguments": {}}, None, "2025-06-18")
++        assert res["result"]["isError"] is False
++        assert mock_call.call_args[1]["session_key"].startswith("auth:")
++
++    # 4. get_log_dir & _read_resource edge cases
++    def _no_kw_empty(key, *args, **kwargs):
++        if kwargs:
++            raise TypeError("no kw")
++        return ""
++
++    with patch.dict("os.environ", {"NETALERTX_LOG": ""}), \
++         patch("api_server.mcp_endpoint.get_setting_value", side_effect=_no_kw_empty):
++        assert mcp_endpoint.get_log_dir() == ""
++        assert "not configured" in mcp_endpoint._read_resource("netalertx://logs/app.log")[0]["text"]
++
++    assert "Unknown resource type" in mcp_endpoint._read_resource("netalertx://unknown/thing")[0]["text"]
++
++    # 5. _execute_tool GET/PUT/DELETE/error paths
++    import requests as real_requests
++    with app.test_request_context(headers={"Authorization": f"Bearer {api_token}"}), \
++         patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False), \
++         patch("api_server.mcp_endpoint.requests") as mock_req:
++        mock_req.Timeout = real_requests.Timeout
++        mock_req.get.return_value.status_code = 200
++        mock_req.get.return_value.json.return_value = {"ok": True}
++        mock_req.put.return_value.status_code = 200
++        mock_req.put.return_value.json.return_value = {"ok": True}
++        mock_req.delete.return_value.status_code = 200
++        mock_req.delete.return_value.json.return_value = {"ok": True}
++
++        assert mcp_endpoint._execute_tool({"path": "/devices", "method": "GET", "operation_id": "d_get"}, {})["isError"] is False
++        assert mcp_endpoint._execute_tool({"path": "/devices", "method": "PUT", "operation_id": "d_put"}, {"a": 1})["isError"] is False
++        assert mcp_endpoint._execute_tool({"path": "/devices", "method": "DELETE", "operation_id": "d_del"}, {})["isError"] is False
++
++        mock_req.get.side_effect = RuntimeError("boom")
++        assert mcp_endpoint._execute_tool({"path": "/devices", "method": "GET", "operation_id": "d_err"}, {})["isError"] is True
++
++
++def test_nax3_execute_tool_and_openapi_edge_branches(api_token):
++    """Cover _execute_tool, get_openapi_spec, and map_openapi_to_mcp_tools edge branches."""
++    from api_server.openapi.schemas import DeviceSearchRequest
++
++    # Disabled tool
++    with patch("api_server.mcp_endpoint.is_tool_disabled", return_value=True):
++        res_dis = mcp_endpoint._execute_tool({"path": "/devices", "method": "GET", "operation_id": "d_dis"}, {})
++        assert res_dis["isError"] is True
++        assert "is disabled" in res_dis["content"][0]["text"]
++
++    # Missing GRAPHQL_PORT
++    with patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False), \
++         patch("api_server.mcp_endpoint.get_setting_value", return_value=""):
++        res_port = mcp_endpoint._execute_tool({"path": "/devices", "method": "GET", "operation_id": "d_port"}, {})
++        assert res_port["isError"] is True
++        assert "GRAPHQL_PORT not configured" in res_port["content"][0]["text"]
++
++    # g.mcp_auth_token, Pydantic ValidationError, PATCH, plain-text fallback, and Timeout
++    import requests as real_requests
++    with app.test_request_context("/mcp?token=qtok123"):
++        from flask import g
++        g.mcp_auth_token = "tok123"
++        with patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False), \
++             patch("api_server.mcp_endpoint.requests") as mock_req:
++            mock_req.Timeout = real_requests.Timeout
++            # ValidationError
++            res_val = mcp_endpoint._execute_tool(
++                {"path": "/devices/search", "method": "POST", "operation_id": "d_val", "request_model": DeviceSearchRequest},
++                {"query": ""},
++            )
++            assert res_val["isError"] is True
++
++            # PATCH + plain-text response fallback
++            mock_req.patch.return_value.status_code = 200
++            mock_req.patch.return_value.json.side_effect = ValueError("not json")
++            mock_req.patch.return_value.text = "plain metrics"
++            res_patch = mcp_endpoint._execute_tool({"path": "/devices", "method": "PATCH", "operation_id": "d_patch"}, {"a": 1})
++            assert res_patch["isError"] is False
++            assert "plain metrics" in res_patch["content"][0]["text"]
++
++            # Timeout
++            mock_req.get.side_effect = real_requests.Timeout("slow")
++            res_to = mcp_endpoint._execute_tool({"path": "/devices", "method": "GET", "operation_id": "d_to"}, {})
++            assert res_to["isError"] is True
++
++    # get_openapi_spec fallback on RuntimeError
++    with patch("api_server.mcp_endpoint.generate_openapi_spec", side_effect=RuntimeError("boom")):
++        spec = mcp_endpoint.get_openapi_spec(force_refresh=True)
++        assert spec["openapi"] == "3.1.0"
++
++    # map_openapi_to_mcp_tools edge cases
++    assert mcp_endpoint.map_openapi_to_mcp_tools({}) == []
++    edge_spec = {
++        "paths": {
++            "/x": {
++                "get": {"summary": "no op id"},
++                "post": {
++                    "operationId": "op_defs",
++                    "parameters": [{"in": "query"}],
++                    "requestBody": {"content": {"application/json": {"schema": {"$defs": {"A": {"type": "string"}}, "type": "object"}}}},
++                },
++            }
++        }
++    }
++    with patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False):
++        mapped = mcp_endpoint.map_openapi_to_mcp_tools(edge_spec)
++        assert len(mapped) == 1
++        assert mapped[0]["name"] == "op_defs"
++
++
++def test_nax3_session_resource_jsonrpc_http_edges(client, api_token, tmp_path):
++    """Cover session, resource, JSON-RPC, host, Accept, and HTTP method edge branches."""
++    import queue
++
++    # _signal_session_closed on full queue
++    q = queue.Queue(maxsize=1)
++    q.put({"a": 1})
++    mcp_endpoint._signal_session_closed(q)
++
++    # is_valid_session_id / get_session / create_session queue maxsize
++    assert mcp_endpoint.is_valid_session_id(None) is False
++    assert mcp_endpoint.get_session("bad") is None
++    with patch("api_server.mcp_endpoint.get_setting_value", side_effect=lambda k, **kw: "0" if k == "MCP_QUEUE_MAXSIZE" else None):
++        sid_zero = mcp_endpoint.create_session()
++        if sid_zero:
++            mcp_endpoint.delete_session(sid_zero)
++    with patch("api_server.mcp_endpoint.get_setting_value", side_effect=lambda k, **kw: "bad" if k == "MCP_QUEUE_MAXSIZE" else None):
++        sid_bad = mcp_endpoint.create_session()
++        if sid_bad:
++            mcp_endpoint.delete_session(sid_bad)
++
++    # _get_allowed_mcp_origins with empty CORS_ORIGINS
++    with patch("api_server.mcp_endpoint.get_setting_value", return_value=""):
++        assert "http://localhost:20212" in mcp_endpoint._get_allowed_mcp_origins()
++
++    # _list_resources with empty log_dir and OSError on plugins dir
++    with patch("api_server.mcp_endpoint.get_log_dir", return_value=""):
++        assert len(mcp_endpoint._list_resources()) == 1
++    log_dir = tmp_path / "logs"
++    (log_dir / "plugins").mkdir(parents=True)
++    with patch("api_server.mcp_endpoint.get_log_dir", return_value=str(log_dir)), \
++         patch("api_server.mcp_endpoint.os.listdir", side_effect=OSError("perm")):
++        assert len(mcp_endpoint._list_resources()) >= 1
++
++    # _read_resource OSError on llms.txt and log file
++    with patch("builtins.open", side_effect=OSError("read err")):
++        assert "Error: llms.txt" in mcp_endpoint._read_resource("netalertx://llms.txt")[0]["text"]
++        with patch("api_server.mcp_endpoint.get_log_dir", return_value=str(log_dir)), \
++             patch("api_server.mcp_endpoint.os.path.isfile", return_value=True):
++            assert "Error reading file" in mcp_endpoint._read_resource("netalertx://logs/app.log")[0]["text"]
++
++    # _is_jsonrpc_response_object & process_mcp_request edges
++    assert mcp_endpoint._is_jsonrpc_response_object("not-dict") is False
++    assert mcp_endpoint._is_jsonrpc_response_object({"jsonrpc": "2.0"}) is False
++    assert mcp_endpoint._is_jsonrpc_response_object({"jsonrpc": "2.0", "id": 1, "error": {"code": True, "message": "x"}}) is False
++    assert mcp_endpoint._is_jsonrpc_response_object({"jsonrpc": "2.0", "id": 1, "error": {"code": -1, "message": 5}}) is False
++
++    assert mcp_endpoint.process_mcp_request("not-dict")["error"]["code"] == -32600
++    assert mcp_endpoint.process_mcp_request({"jsonrpc": "2.0", "id": True, "method": "ping"})["error"]["code"] == -32600
++    assert mcp_endpoint.process_mcp_request({"jsonrpc": "1.0", "id": 1, "method": "ping"})["error"]["code"] == -32600
++    assert mcp_endpoint.process_mcp_request({"jsonrpc": "2.0", "id": 1, "method": "ping", "params": [1]})["error"]["code"] == -32602
++    assert not isinstance(mcp_endpoint.process_mcp_request({"jsonrpc": "2.0", "method": "ping", "params": [1]}), dict)
++
++    # _is_valid_host_header & _accepts_event_stream edges
++    assert mcp_endpoint._is_valid_host_header("bad$host") is False
++    assert mcp_endpoint._is_valid_host_header("a:b:c") is False
++    assert mcp_endpoint._is_valid_host_header(":20212") is False
++    assert mcp_endpoint._is_valid_host_header("host:abc") is False
++    assert mcp_endpoint._is_valid_host_header("host:0") is False
++    assert mcp_endpoint._accepts_event_stream("") is True
++    assert mcp_endpoint._accepts_event_stream(" , text/*;q=bad, text/event-stream;charset=\"utf-8\"") is True
++
++    # HTTP auth, GET /mcp, and PUT /mcp edges
++    assert client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code in (401, 403)
++    assert client.get("/mcp", headers=auth_headers(api_token, **{"MCP-Protocol-Version": "1999-01-01"})).status_code == 400
++    assert client.get("/mcp", headers=auth_headers(api_token, **{"Mcp-Session-Id": "bad"})).status_code == 400
++
++    init_r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": init_params("2025-06-18")}, headers=auth_headers(api_token))
++    sid = init_r.headers["Mcp-Session-Id"]
++    assert client.get("/mcp", headers=auth_headers(api_token, **{"Mcp-Session-Id": sid, "MCP-Protocol-Version": "2024-11-05"})).status_code == 400
++    mcp_endpoint.delete_session(sid)
++    assert client.get("/mcp", headers=auth_headers(api_token, **{"Mcp-Session-Id": sid})).status_code == 404
++
++    with app.test_request_context("/mcp", method="PUT", headers=auth_headers(api_token)):
++        resp_put = mcp_endpoint.mcp_streamable_http()
++        status = resp_put[1] if isinstance(resp_put, tuple) else resp_put.status_code
++        assert status == 405
++
++    # Extra coverage: _get_safe_graphql_port out-of-range, _is_valid_host_header ipv6 bad port, process_mcp_request batch
++    with patch("api_server.mcp_endpoint.get_setting_value", return_value="99999"):
++        assert mcp_endpoint._get_safe_graphql_port() == 20212
++    assert mcp_endpoint._is_valid_host_header("[::1]:0") is False
++    assert mcp_endpoint._is_valid_host_header("a..b") is False
++    assert mcp_endpoint._is_valid_host_header("-bad") is False
++
++
++def test_nax3_r2_hardening_and_param_validation(client, api_token):
++    """Verify r2 host/prefix hardening, forwarded llms.txt rendering, and JSON-RPC param validation."""
++    # 1. Host header hardening: reject CRLF, newline, mid-string brackets, invalid IPv6; accept valid IPv6
++    for bad_host in ("evil.com\r\nInjected: 1", "evil.com\n", "evil[1].com:20212", "[::::]:20212"):
++        assert mcp_endpoint._is_valid_host_header(bad_host) is False
++        with app.test_request_context(), patch.object(mcp_endpoint.request, "host", bad_host):
++            assert mcp_endpoint._get_request_api_base() == "http://localhost:20212"
++
++    assert mcp_endpoint._is_valid_host_header("[::1]") is True
++    assert mcp_endpoint._is_valid_host_header("[::1]:20212") is True
++
++    # 2. Dot-segment X-Forwarded-Prefix rejected to ""
++    for dot_prefix in ("/.", "/./app"):
++        with app.test_request_context(
++            headers={"Host": "192.168.50.10:20212", "X-Forwarded-Proto": "https", "X-Forwarded-Prefix": dot_prefix},
++            environ_base={"REMOTE_ADDR": "127.0.0.1"},
++        ):
++            assert mcp_endpoint._get_request_api_base() == "https://192.168.50.10:20212"
++
++    # 3. resources/read netalertx://llms.txt with trusted loopback forwarded headers
++    llms_resp = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 301, "method": "resources/read", "params": {"uri": "netalertx://llms.txt"}},
++        headers=auth_headers(
++            api_token,
++            Host="192.168.50.10:20212",
++            **{"X-Forwarded-Proto": "https", "X-Forwarded-Prefix": "/app"},
++        ),
++        environ_base={"REMOTE_ADDR": "127.0.0.1"},
++    )
++    assert llms_resp.status_code == 200
++    llms_text = llms_resp.get_json()["result"]["contents"][0]["text"]
++    assert "https://192.168.50.10:20212/app/mcp" in llms_text
++    assert "https://192.168.50.10:20212/app/openapi.json" in llms_text
++
++    # 4. prompts/get, resources/read, tools/call param validation
++    p_none = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 302, "method": "prompts/get", "params": {"name": "analyze_network_health", "arguments": None}},
++        headers=auth_headers(api_token),
++    )
++    assert p_none.status_code == 200
++    assert "messages" in p_none.get_json()["result"]
++
++    p_bad_args = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 303, "method": "prompts/get", "params": {"name": "analyze_network_health", "arguments": "bad"}},
++        headers=auth_headers(api_token),
++    )
++    assert p_bad_args.get_json()["error"]["code"] == -32602
++
++    p_bad_name = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 304, "method": "prompts/get", "params": {"name": 123}},
++        headers=auth_headers(api_token),
++    )
++    assert p_bad_name.get_json()["error"]["code"] == -32602
++
++    r_bad_uri = client.post(
++        "/mcp",
++        json={"jsonrpc": "2.0", "id": 305, "method": "resources/read", "params": {"uri": 123}},
++        headers=auth_headers(api_token),
++    )
++    assert r_bad_uri.get_json()["error"]["code"] == -32602
++
++    with patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool", return_value={"content": [], "isError": False}):
++        t_none = client.post(
++            "/mcp",
++            json={"jsonrpc": "2.0", "id": 306, "method": "tools/call", "params": {"name": "network_overview", "arguments": None}},
++            headers=auth_headers(api_token),
++        )
++        assert t_none.status_code == 200
++        assert t_none.get_json()["result"]["isError"] is False

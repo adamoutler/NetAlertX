@@ -1,0 +1,37 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.7, pytest-9.1.1, pluggy-1.7.0
+rootdir: /home/adamoutler/MeatloafBot/NetAlertX-mcp-adapter
+configfile: pyproject.toml
+plugins: cov-7.1.0, anyio-4.15.1
+collected 120 items
+
+test/api_endpoints/test_mcp_endpoint.py ................................ [ 26%]
+........................                                                 [ 46%]
+test/api_endpoints/test_mcp_helpers.py ...................               [ 62%]
+test/api_endpoints/test_mcp_adapter.py .............                     [ 73%]
+test/api_endpoints/test_mcp_openapi_spec.py ..........................   [ 95%]
+test/api_endpoints/test_mcp_disabled_tools.py ..                         [ 96%]
+test/test_mcp_disablement.py ....                                        [100%]
+
+=============================== warnings summary ===============================
+../../.local/share/uv/tools/pytest/lib/python3.12/site-packages/ldap3/utils/asn1.py:50
+  /home/adamoutler/.local/share/uv/tools/pytest/lib/python3.12/site-packages/ldap3/utils/asn1.py:50: DeprecationWarning: tagMap is deprecated. Please use TAG_MAP instead.
+    from pyasn1.codec.ber.encoder import tagMap, typeMap, AbstractItemEncoder
+
+../../.local/share/uv/tools/pytest/lib/python3.12/site-packages/ldap3/utils/asn1.py:50
+  /home/adamoutler/.local/share/uv/tools/pytest/lib/python3.12/site-packages/ldap3/utils/asn1.py:50: DeprecationWarning: typeMap is deprecated. Please use TYPE_MAP instead.
+    from pyasn1.codec.ber.encoder import tagMap, typeMap, AbstractItemEncoder
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.7-final-0 ________________
+
+Name                                Stmts   Miss  Cover   Missing
+-----------------------------------------------------------------
+server/api_server/mcp_adapter.py      673     31    95%   194, 197-198, 225-226, 265-266, 279, 327-328, 399, 405, 538, 546, 555, 557, 579, 622, 643-644, 682-683, 685, 701, 731, 758, 763, 766, 776, 846, 875
+server/api_server/mcp_endpoint.py    1015     50    95%   123-124, 147-148, 158-159, 164, 225-227, 666, 670, 690, 871, 952-954, 1300-1301, 1580, 1583-1584, 1588-1589, 1592-1594, 1597-1600, 1622, 1631, 1668, 1707, 1729-1730, 1735-1736, 1740-1741, 1757-1760, 1823-1825, 1870, 1878, 1898, 1904, 1954
+server/api_server/mcp_helpers.py      204      7    97%   67, 121, 140, 189-190, 247, 251
+-----------------------------------------------------------------
+TOTAL                                1892     88    95%
+Required test coverage of 95% reached. Total coverage: 95.35%
+======================= 120 passed, 2 warnings in 12.19s =======================

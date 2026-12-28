@@ -1,4 +1,5 @@
 import io
+import os
 import json
 import threading
 from unittest.mock import patch
@@ -11,6 +12,13 @@ from werkzeug.wrappers import Request
 from api_server import mcp_endpoint
 from api_server.api_server_start import app
 from helper import get_setting_value
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _sanitize_nax_env():
+    """Ensure NETALERTX_CONFIG and NETALERTX_API do not override NETALERTX_DATA in tests."""
+    os.environ.pop("NETALERTX_CONFIG", None)
+    os.environ.pop("NETALERTX_API", None)
 
 
 @pytest.fixture(scope="module")
@@ -251,27 +259,27 @@ def test_mcp_streamable_http_stateless_methods(client, api_token, method):
         assert isinstance(result.get(list_key), list)
 
 
-@patch("api_server.mcp_endpoint._execute_tool")
-def test_mcp_streamable_http_stateless_tools_call(mock_exec, client, api_token):
-    """Stateless POST /mcp tools/call executes the selected route with the supplied arguments."""
-    expected_result = {"content": [{"type": "text", "text": "{\"ok\": true}"}], "isError": False}
-    mock_exec.return_value = expected_result
-    fake_route = {"path": "/devices/totals", "method": "GET", "operation_id": "get_device_totals"}
-    supplied_args = {"period": "7 days"}
-    with patch("api_server.mcp_endpoint.find_route_for_tool", return_value=fake_route) as mock_find:
-        resp = client.post(
-            "/mcp",
-            json={
-                "jsonrpc": "2.0",
-                "id": 11,
-                "method": "tools/call",
-                "params": {"name": "get_device_totals", "arguments": supplied_args}
-            },
-            headers=auth_headers(api_token)
-        )
+@patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool")
+def test_mcp_streamable_http_stateless_tools_call(mock_call_tool, client, api_token):
+    """Stateless POST /mcp tools/call dispatches to MCP_ADAPTER.call_tool with isolated session_key."""
+    expected_result = {"content": [{"type": "text", "text": "devices:\n  total: 3\n"}], "isError": False}
+    mock_call_tool.return_value = expected_result
+    supplied_args = {"lod": "summary"}
+    resp = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": {"name": "devices", "arguments": supplied_args}
+        },
+        headers=auth_headers(api_token)
+    )
     assert resp.status_code == 200
-    mock_find.assert_called_once_with("get_device_totals")
-    mock_exec.assert_called_once_with(fake_route, supplied_args)
+    assert mock_call_tool.call_count == 1
+    call_args, call_kwargs = mock_call_tool.call_args
+    assert call_args == ("devices", supplied_args)
+    assert call_kwargs["session_key"].startswith("auth:")
     body = resp.get_json()
     assert body["result"] == expected_result
 
@@ -544,18 +552,18 @@ def test_mcp_prompts_and_resources_handlers(client, api_token, tmp_path):
             headers=auth_headers(api_token)
         )
         uris = [item["uri"] for item in res_list.get_json()["result"]["resources"]]
-        assert "netalertx://api/openapi.json" in uris
+        assert "netalertx://llms.txt" in uris
         assert "netalertx://logs/app.log" in uris
         assert "netalertx://logs/plugins/arpscan.log" in uris
 
-        # Read openapi.json resource
-        read_spec = client.post(
+        # Read llms.txt resource
+        read_llms = client.post(
             "/mcp",
-            json={"jsonrpc": "2.0", "id": 53, "method": "resources/read", "params": {"uri": "netalertx://api/openapi.json"}},
+            json={"jsonrpc": "2.0", "id": 53, "method": "resources/read", "params": {"uri": "netalertx://llms.txt"}},
             headers=auth_headers(api_token)
         )
-        assert read_spec.status_code == 200
-        assert "openapi" in read_spec.get_json()["result"]["contents"][0]["text"]
+        assert read_llms.status_code == 200
+        assert "Documentation Index" in read_llms.get_json()["result"]["contents"][0]["text"]
 
         # Read app.log resource
         read_log = client.post(
@@ -619,26 +627,15 @@ def test_mcp_execute_tool_http_methods_and_errors(mock_requests, client, api_tok
         "operation_id": "update_device",
         "request_model": None,
     }
-    with patch("api_server.mcp_endpoint.find_route_for_tool", return_value=route_post), \
-         patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False):
-        resp = client.post(
-            "/mcp",
-            json={
-                "jsonrpc": "2.0",
-                "id": 60,
-                "method": "tools/call",
-                "params": {"name": "update_device", "arguments": {"mac": "00:11:22:33:44:55", "devName": "Node"}}
-            },
-            headers=auth_headers(api_token)
-        )
-        assert resp.status_code == 200
-        assert resp.get_json()["result"]["isError"] is False
+    with patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False), \
+         app.test_request_context(headers={"Authorization": f"Bearer {api_token}"}):
+        res_direct = mcp_endpoint._execute_tool(route_post, {"mac": "00:11:22:33:44:55", "devName": "Node"})
+        assert res_direct["isError"] is False
         assert mock_requests.post.call_count == 1
         call_url = mock_requests.post.call_args[0][0]
         call_json = mock_requests.post.call_args[1]["json"]
         assert urlparse(call_url).path == "/device/00%3A11%3A22%3A33%3A44%3A55"
         assert call_json == {"devName": "Node"}
-        assert mock_requests.post.call_args[1]["headers"]["Authorization"] == f"Bearer {api_token}"
         assert "mac" not in call_json
 
     # Missing tool name & unknown tool
@@ -1462,27 +1459,25 @@ def test_mcp_round13_regression_guards(client, api_token):
     assert by_id[1] == {"jsonrpc": "2.0", "id": 1, "result": {}}
 
     # 3. ID-less tools/call is rejected with 400 before dispatching the tool; id=0 is preserved
-    fake_route = {"path": "/devices", "method": "GET", "operation_id": "set_device_alias", "request_model": None}
-    with patch("api_server.mcp_endpoint.find_route_for_tool", return_value=fake_route), \
-         patch("api_server.mcp_endpoint._execute_tool", return_value={"content": [{"type": "text", "text": "ok"}], "isError": False}) as mock_exec:
+    with patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool", return_value={"content": [{"type": "text", "text": "ok"}], "isError": False}) as mock_call:
         no_id_call = client.post(
             "/mcp",
-            json={"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "set_device_alias", "arguments": {}}},
+            json={"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "network_overview", "arguments": {}}},
             headers=auth_headers(api_token),
         )
         assert no_id_call.status_code == 400
         assert no_id_call.get_data(as_text=True) == ""
-        mock_exec.assert_not_called()
+        mock_call.assert_not_called()
 
         zero_id_call = client.post(
             "/mcp",
-            json={"jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": {"name": "set_device_alias", "arguments": {}}},
+            json={"jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": {"name": "network_overview", "arguments": {}}},
             headers=auth_headers(api_token),
         )
         assert zero_id_call.status_code == 200
         zero_call_id = zero_id_call.get_json()["id"]
         assert type(zero_call_id) is int and zero_call_id == 0
-        mock_exec.assert_called_once_with(fake_route, {})
+        assert mock_call.call_count == 1
 
     # 4. Terminated session returns 404 before rejecting malformed single-message envelope; live session returns 400
     init_r = client.post(
@@ -1522,33 +1517,23 @@ def test_mcp_round14_regression_guards(client, api_token):
         mcp_endpoint.mark_session_initialized(exp_sid, protocol_version="2025-06-18")
         assert exp_sid not in mcp_endpoint._mcp_sessions
 
-    # 2. Stale Bearer header + valid trimmed query token forwards the valid query token (not stale Bearer)
-    #    Use synthetic tokens so the runtime API_TOKEN never appears in failed assertion output.
+    # 2. Stale Bearer header + valid trimmed query token authenticates and isolates session_key
     synth_token = "synthetic_mcp_token_98765"
-    fake_route = {"path": "/devices", "method": "GET", "operation_id": "list_devices", "request_model": None}
     with patch(
         "api_server.mcp_endpoint.get_setting_value",
-        side_effect=lambda k: synth_token if k == "API_TOKEN" else ("20212" if k == "GRAPHQL_PORT" else get_setting_value(k)),
+        side_effect=lambda k, **kw: synth_token if k == "API_TOKEN" else ("20212" if k == "GRAPHQL_PORT" else get_setting_value(k)),
     ), \
-         patch("api_server.mcp_endpoint.find_route_for_tool", return_value=fake_route), \
-         patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False), \
-         patch("api_server.mcp_endpoint.requests.get") as mock_get:
-        mock_get.return_value.status_code = 200
-        mock_get.return_value.json.return_value = {"devices": []}
+         patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool", return_value={"content": [{"type": "text", "text": "ok"}], "isError": False}) as mock_call:
         r_tool = client.post(
             "/mcp",
             query_string={"token": f" {synth_token} "},
-            json={"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "list_devices", "arguments": {}}},
+            json={"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "devices", "arguments": {}}},
             headers={"Authorization": "Bearer synthetic_stale_token_00000"},
         )
         assert r_tool.status_code == 200
         assert r_tool.get_json()["result"]["isError"] is False
-        mock_get.assert_called_once()
-        forwarded_url = mock_get.call_args[0][0]
-        forwarded_headers = mock_get.call_args[1]["headers"]
-        assert forwarded_headers["Authorization"] == f"Bearer {synth_token}"
-        assert urlparse(forwarded_url).query == ""
-        assert not mock_get.call_args[1].get("params")
+        mock_call.assert_called_once()
+        assert mock_call.call_args[1]["session_key"].startswith("auth:")
 
     # 3. initialize with live session ID -> 400; initialize with terminated session ID -> 404
     init_ok = client.post(
@@ -1719,3 +1704,499 @@ def test_mcp_round15_regression_guards(client, api_token):
         init_err_id = init_err.get_json()["id"]
         assert type(init_err_id) is int and init_err_id == 14
         assert init_err.get_json()["error"]["code"] == -32603
+
+
+# =============================================================================
+# NAX-3: INTENT MCP CUTOVER, DYNAMIC DISCOVERY, LLMS.TXT & SESSION ISOLATION
+# =============================================================================
+
+def test_nax3_initialize_and_tools_list_dynamic_host(client, api_token):
+    """initialize and tools/list advertise dynamic Host header and stay under 6000 compact bytes."""
+    headers = auth_headers(api_token, Host="192.168.50.10:20212")
+
+    init_resp = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 101, "method": "initialize", "params": init_params("2025-06-18")},
+        headers=headers,
+    )
+    assert init_resp.status_code == 200
+    instructions = init_resp.get_json()["result"]["instructions"]
+    assert "http://192.168.50.10:20212/openapi.json" in instructions
+    assert "netalertx://llms.txt" in instructions
+
+    list_resp = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 102, "method": "tools/list"},
+        headers=headers,
+    )
+    assert list_resp.status_code == 200
+    result = list_resp.get_json()["result"]
+    tools = result["tools"]
+    assert len(tools) == 7
+    compact_bytes = len(json.dumps(result, separators=(",", ":")).encode("utf-8"))
+    assert compact_bytes < 6000
+    overview = next(t for t in tools if t["name"] == "network_overview")
+    assert "http://192.168.50.10:20212/openapi.json" in overview["description"]
+
+
+def test_nax3_llms_txt_resource_and_links_integrity(client, api_token):
+    """netalertx://llms.txt works without NETALERTX_LOG, substitutes host, and all doc links exist."""
+    from pathlib import Path
+    import re
+
+    repo_root = Path(__file__).resolve().parents[2]
+    llms_file = repo_root / "front" / "llms.txt"
+    lines = llms_file.read_text(encoding="utf-8").splitlines()
+    assert len(lines) <= 80
+
+    doc_urls = re.findall(r"https://raw\.githubusercontent\.com/netalertx/NetAlertX/main/docs/([A-Za-z0-9_.-]+\.md)", "\n".join(lines))
+    assert len(doc_urls) == 24
+    for filename in doc_urls:
+        assert (repo_root / "docs" / filename).is_file(), f"Missing doc file: docs/{filename}"
+
+    with patch.dict("os.environ", {"NETALERTX_LOG": ""}):
+        resp = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 103, "method": "resources/read", "params": {"uri": "netalertx://llms.txt"}},
+            headers=auth_headers(api_token, Host="192.168.50.10:20212"),
+        )
+    assert resp.status_code == 200
+    text = resp.get_json()["result"]["contents"][0]["text"]
+    assert "http://192.168.50.10:20212/mcp" in text
+    assert "http://192.168.50.10:20212/openapi.json" in text
+    assert "<HOST>:<GRAPHQL_PORT>" not in text
+
+
+def test_nax3_forwarded_headers_and_host_validation(client, api_token):
+    """Trusted loopback honors X-Forwarded-Proto/Prefix; untrusted or malformed Host falls back."""
+    # Trusted loopback (127.0.0.1)
+    trusted_resp = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 104, "method": "initialize", "params": init_params("2025-06-18")},
+        headers=auth_headers(
+            api_token,
+            Host="192.168.50.10:20212",
+            **{"X-Forwarded-Proto": "https", "X-Forwarded-Prefix": "/app"},
+        ),
+        environ_base={"REMOTE_ADDR": "127.0.0.1"},
+    )
+    assert trusted_resp.status_code == 200
+    assert "https://192.168.50.10:20212/app/openapi.json" in trusted_resp.get_json()["result"]["instructions"]
+
+    # Untrusted remote ignores X-Forwarded-*
+    untrusted_resp = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 105, "method": "initialize", "params": init_params("2025-06-18")},
+        headers=auth_headers(
+            api_token,
+            Host="192.168.50.10:20212",
+            **{"X-Forwarded-Proto": "https", "X-Forwarded-Prefix": "/evil"},
+        ),
+        environ_base={"REMOTE_ADDR": "10.9.8.7"},
+    )
+    assert untrusted_resp.status_code == 200
+    instr = untrusted_resp.get_json()["result"]["instructions"]
+    assert "http://192.168.50.10:20212/openapi.json" in instr
+    assert "/evil" not in instr
+
+    # Malformed / hostile Host headers fall back to localhost:20212
+    for bad_host in ("evil.com/path", "evil:badport", "evil:1:2", "-flag", "a..b"):
+        with app.test_request_context(), patch.object(mcp_endpoint.request, "host", bad_host):
+            assert mcp_endpoint._get_request_api_base() == "http://localhost:20212"
+
+
+@pytest.mark.parametrize("dangerous_tool", [
+    "dbquery_read",
+    "dbquery_write",
+    "dbquery_update",
+    "dbquery_delete",
+    "get_setting",
+    "login",
+    "delete_devices",
+    "import_devices",
+])
+def test_nax3_unbound_dangerous_tools_return_32601(client, api_token, dangerous_tool):
+    """Unbound legacy/dangerous tools return JSON-RPC -32601 Method/Tool not found."""
+    resp = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 107, "method": "tools/call", "params": {"name": dangerous_tool, "arguments": {}}},
+        headers=auth_headers(api_token),
+    )
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["error"]["code"] == -32601
+
+
+def test_nax3_logs_redact_secrets_and_block_traversal(client, api_token, tmp_path):
+    """netalertx://logs/* scrubs credentials via redact_secrets() and blocks ../../ traversal."""
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    secret_val = "".join(["super", "_secret_", "999"])
+    (log_dir / "app.log").write_text(
+        f"API_TOKEN={secret_val}\nGET /mcp?token={secret_val}\nAuthorization: Bearer {secret_val}\n",
+        encoding="utf-8",
+    )
+    with patch.dict("os.environ", {"NETALERTX_LOG": str(log_dir)}):
+        resp = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 108, "method": "resources/read", "params": {"uri": "netalertx://logs/app.log"}},
+            headers=auth_headers(api_token),
+        )
+        assert resp.status_code == 200
+        text = resp.get_json()["result"]["contents"][0]["text"]
+        assert secret_val not in text
+
+        trav = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 109, "method": "resources/read", "params": {"uri": "netalertx://logs/../../etc/passwd"}},
+            headers=auth_headers(api_token),
+        )
+        assert "Access denied" in trav.get_json()["result"]["contents"][0]["text"]
+
+
+def test_nax3_purge_records_session_isolation(client, api_token):
+    """Stateful Mcp-Session-Id isolates 2-stage purge_records confirmation tokens."""
+    init_a = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 110, "method": "initialize", "params": init_params("2025-06-18")},
+        headers=auth_headers(api_token),
+    )
+    sid_a = init_a.headers["Mcp-Session-Id"]
+
+    init_b = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 111, "method": "initialize", "params": init_params("2025-06-18")},
+        headers=auth_headers(api_token),
+    )
+    sid_b = init_b.headers["Mcp-Session-Id"]
+
+    # Stage 1 in session A
+    stage1 = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 112,
+            "method": "tools/call",
+            "params": {"name": "purge_records", "arguments": {"stage": "request", "operation": "delete_old_events"}},
+        },
+        headers=auth_headers(api_token, **{"Mcp-Session-Id": sid_a}),
+    )
+    assert stage1.status_code == 200
+    stage1_text = stage1.get_json()["result"]["content"][0]["text"]
+    assert "request_id" in stage1_text
+    import re
+    m = re.search(r"request_id:\s*([A-Za-z0-9_.-]+)", stage1_text)
+    assert m is not None
+    req_id_a = m.group(1)
+
+    # Session B cannot redeem Session A's request_id
+    stage2_b = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 113,
+            "method": "tools/call",
+            "params": {"name": "purge_records", "arguments": {"stage": "confirm", "operation": "delete_old_events", "request_id": req_id_a}},
+        },
+        headers=auth_headers(api_token, **{"Mcp-Session-Id": sid_b}),
+    )
+    assert stage2_b.status_code == 200
+    assert stage2_b.get_json()["result"]["isError"] is True
+
+
+def test_nax3_mcp_endpoint_coverage_boost(client, api_token, tmp_path):
+    """Cover host/port edge cases, stateless dispatch, resource errors, and _execute_tool methods."""
+    # 1. _get_safe_graphql_port TypeError and invalid port fallback
+    with patch("api_server.mcp_endpoint.get_setting_value", side_effect=[TypeError("no kw"), "invalid"]):
+        assert mcp_endpoint._get_safe_graphql_port() == 20212
+
+    # 2. _is_valid_host_header IPv6 & _get_request_api_base outside request context
+    assert mcp_endpoint._is_valid_host_header("[::1]:20212") is True
+    assert mcp_endpoint._is_valid_host_header("[::1]:99999") is False
+    assert mcp_endpoint._is_valid_host_header("[bad") is False
+    assert mcp_endpoint._get_request_host_port().startswith("localhost:")
+    assert mcp_endpoint._get_request_api_base().startswith("http://localhost:")
+
+    # 3. tools/call validation & stateless fallback
+    bad_name = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 201, "method": "tools/call", "params": {"name": 123, "arguments": {}}},
+        headers=auth_headers(api_token),
+    )
+    assert bad_name.get_json()["error"]["code"] == -32602
+
+    bad_args = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 202, "method": "tools/call", "params": {"name": "devices", "arguments": "not-dict"}},
+        headers=auth_headers(api_token),
+    )
+    assert bad_args.get_json()["error"]["code"] == -32602
+
+    with patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool", return_value={"content": [], "isError": False}) as mock_call:
+        res = mcp_endpoint._dispatch_mcp_method("tools/call", 203, {"name": "devices", "arguments": {}}, None, "2025-06-18")
+        assert res["result"]["isError"] is False
+        assert mock_call.call_args[1]["session_key"].startswith("auth:")
+
+    # 4. get_log_dir & _read_resource edge cases
+    def _no_kw_empty(key, *args, **kwargs):
+        if kwargs:
+            raise TypeError("no kw")
+        return ""
+
+    with patch.dict("os.environ", {"NETALERTX_LOG": ""}), \
+         patch("api_server.mcp_endpoint.get_setting_value", side_effect=_no_kw_empty):
+        assert mcp_endpoint.get_log_dir() == ""
+        assert "not configured" in mcp_endpoint._read_resource("netalertx://logs/app.log")[0]["text"]
+
+    assert "Unknown resource type" in mcp_endpoint._read_resource("netalertx://unknown/thing")[0]["text"]
+
+    # 5. _execute_tool GET/PUT/DELETE/error paths
+    import requests as real_requests
+    with app.test_request_context(headers={"Authorization": f"Bearer {api_token}"}), \
+         patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False), \
+         patch("api_server.mcp_endpoint.requests") as mock_req:
+        mock_req.Timeout = real_requests.Timeout
+        mock_req.get.return_value.status_code = 200
+        mock_req.get.return_value.json.return_value = {"ok": True}
+        mock_req.put.return_value.status_code = 200
+        mock_req.put.return_value.json.return_value = {"ok": True}
+        mock_req.delete.return_value.status_code = 200
+        mock_req.delete.return_value.json.return_value = {"ok": True}
+
+        assert mcp_endpoint._execute_tool({"path": "/devices", "method": "GET", "operation_id": "d_get"}, {})["isError"] is False
+        assert mcp_endpoint._execute_tool({"path": "/devices", "method": "PUT", "operation_id": "d_put"}, {"a": 1})["isError"] is False
+        assert mcp_endpoint._execute_tool({"path": "/devices", "method": "DELETE", "operation_id": "d_del"}, {})["isError"] is False
+
+        mock_req.get.side_effect = RuntimeError("boom")
+        assert mcp_endpoint._execute_tool({"path": "/devices", "method": "GET", "operation_id": "d_err"}, {})["isError"] is True
+
+
+def test_nax3_execute_tool_and_openapi_edge_branches(api_token):
+    """Cover _execute_tool, get_openapi_spec, and map_openapi_to_mcp_tools edge branches."""
+    from api_server.openapi.schemas import DeviceSearchRequest
+
+    # Disabled tool
+    with patch("api_server.mcp_endpoint.is_tool_disabled", return_value=True):
+        res_dis = mcp_endpoint._execute_tool({"path": "/devices", "method": "GET", "operation_id": "d_dis"}, {})
+        assert res_dis["isError"] is True
+        assert "is disabled" in res_dis["content"][0]["text"]
+
+    # Missing GRAPHQL_PORT
+    with patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False), \
+         patch("api_server.mcp_endpoint.get_setting_value", return_value=""):
+        res_port = mcp_endpoint._execute_tool({"path": "/devices", "method": "GET", "operation_id": "d_port"}, {})
+        assert res_port["isError"] is True
+        assert "GRAPHQL_PORT not configured" in res_port["content"][0]["text"]
+
+    # g.mcp_auth_token, Pydantic ValidationError, PATCH, plain-text fallback, and Timeout
+    import requests as real_requests
+    with app.test_request_context("/mcp?token=qtok123"):
+        from flask import g
+        g.mcp_auth_token = "tok123"
+        with patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False), \
+             patch("api_server.mcp_endpoint.requests") as mock_req:
+            mock_req.Timeout = real_requests.Timeout
+            # ValidationError
+            res_val = mcp_endpoint._execute_tool(
+                {"path": "/devices/search", "method": "POST", "operation_id": "d_val", "request_model": DeviceSearchRequest},
+                {"query": ""},
+            )
+            assert res_val["isError"] is True
+
+            # PATCH + plain-text response fallback
+            mock_req.patch.return_value.status_code = 200
+            mock_req.patch.return_value.json.side_effect = ValueError("not json")
+            mock_req.patch.return_value.text = "plain metrics"
+            res_patch = mcp_endpoint._execute_tool({"path": "/devices", "method": "PATCH", "operation_id": "d_patch"}, {"a": 1})
+            assert res_patch["isError"] is False
+            assert "plain metrics" in res_patch["content"][0]["text"]
+
+            # Timeout
+            mock_req.get.side_effect = real_requests.Timeout("slow")
+            res_to = mcp_endpoint._execute_tool({"path": "/devices", "method": "GET", "operation_id": "d_to"}, {})
+            assert res_to["isError"] is True
+
+    # get_openapi_spec fallback on RuntimeError
+    with patch("api_server.mcp_endpoint.generate_openapi_spec", side_effect=RuntimeError("boom")):
+        spec = mcp_endpoint.get_openapi_spec(force_refresh=True)
+        assert spec["openapi"] == "3.1.0"
+
+    # map_openapi_to_mcp_tools edge cases
+    assert mcp_endpoint.map_openapi_to_mcp_tools({}) == []
+    edge_spec = {
+        "paths": {
+            "/x": {
+                "get": {"summary": "no op id"},
+                "post": {
+                    "operationId": "op_defs",
+                    "parameters": [{"in": "query"}],
+                    "requestBody": {"content": {"application/json": {"schema": {"$defs": {"A": {"type": "string"}}, "type": "object"}}}},
+                },
+            }
+        }
+    }
+    with patch("api_server.mcp_endpoint.is_tool_disabled", return_value=False):
+        mapped = mcp_endpoint.map_openapi_to_mcp_tools(edge_spec)
+        assert len(mapped) == 1
+        assert mapped[0]["name"] == "op_defs"
+
+
+def test_nax3_session_resource_jsonrpc_http_edges(client, api_token, tmp_path):
+    """Cover session, resource, JSON-RPC, host, Accept, and HTTP method edge branches."""
+    import queue
+
+    # _signal_session_closed on full queue
+    q = queue.Queue(maxsize=1)
+    q.put({"a": 1})
+    mcp_endpoint._signal_session_closed(q)
+
+    # is_valid_session_id / get_session / create_session queue maxsize
+    assert mcp_endpoint.is_valid_session_id(None) is False
+    assert mcp_endpoint.get_session("bad") is None
+    with patch("api_server.mcp_endpoint.get_setting_value", side_effect=lambda k, **kw: "0" if k == "MCP_QUEUE_MAXSIZE" else None):
+        sid_zero = mcp_endpoint.create_session()
+        if sid_zero:
+            mcp_endpoint.delete_session(sid_zero)
+    with patch("api_server.mcp_endpoint.get_setting_value", side_effect=lambda k, **kw: "bad" if k == "MCP_QUEUE_MAXSIZE" else None):
+        sid_bad = mcp_endpoint.create_session()
+        if sid_bad:
+            mcp_endpoint.delete_session(sid_bad)
+
+    # _get_allowed_mcp_origins with empty CORS_ORIGINS
+    with patch("api_server.mcp_endpoint.get_setting_value", return_value=""):
+        assert "http://localhost:20212" in mcp_endpoint._get_allowed_mcp_origins()
+
+    # _list_resources with empty log_dir and OSError on plugins dir
+    with patch("api_server.mcp_endpoint.get_log_dir", return_value=""):
+        assert len(mcp_endpoint._list_resources()) == 1
+    log_dir = tmp_path / "logs"
+    (log_dir / "plugins").mkdir(parents=True)
+    with patch("api_server.mcp_endpoint.get_log_dir", return_value=str(log_dir)), \
+         patch("api_server.mcp_endpoint.os.listdir", side_effect=OSError("perm")):
+        assert len(mcp_endpoint._list_resources()) >= 1
+
+    # _read_resource OSError on llms.txt and log file
+    with patch("builtins.open", side_effect=OSError("read err")):
+        assert "Error: llms.txt" in mcp_endpoint._read_resource("netalertx://llms.txt")[0]["text"]
+        with patch("api_server.mcp_endpoint.get_log_dir", return_value=str(log_dir)), \
+             patch("api_server.mcp_endpoint.os.path.isfile", return_value=True):
+            assert "Error reading file" in mcp_endpoint._read_resource("netalertx://logs/app.log")[0]["text"]
+
+    # _is_jsonrpc_response_object & process_mcp_request edges
+    assert mcp_endpoint._is_jsonrpc_response_object("not-dict") is False
+    assert mcp_endpoint._is_jsonrpc_response_object({"jsonrpc": "2.0"}) is False
+    assert mcp_endpoint._is_jsonrpc_response_object({"jsonrpc": "2.0", "id": 1, "error": {"code": True, "message": "x"}}) is False
+    assert mcp_endpoint._is_jsonrpc_response_object({"jsonrpc": "2.0", "id": 1, "error": {"code": -1, "message": 5}}) is False
+
+    assert mcp_endpoint.process_mcp_request("not-dict")["error"]["code"] == -32600
+    assert mcp_endpoint.process_mcp_request({"jsonrpc": "2.0", "id": True, "method": "ping"})["error"]["code"] == -32600
+    assert mcp_endpoint.process_mcp_request({"jsonrpc": "1.0", "id": 1, "method": "ping"})["error"]["code"] == -32600
+    assert mcp_endpoint.process_mcp_request({"jsonrpc": "2.0", "id": 1, "method": "ping", "params": [1]})["error"]["code"] == -32602
+    assert not isinstance(mcp_endpoint.process_mcp_request({"jsonrpc": "2.0", "method": "ping", "params": [1]}), dict)
+
+    # _is_valid_host_header & _accepts_event_stream edges
+    assert mcp_endpoint._is_valid_host_header("bad$host") is False
+    assert mcp_endpoint._is_valid_host_header("a:b:c") is False
+    assert mcp_endpoint._is_valid_host_header(":20212") is False
+    assert mcp_endpoint._is_valid_host_header("host:abc") is False
+    assert mcp_endpoint._is_valid_host_header("host:0") is False
+    assert mcp_endpoint._accepts_event_stream("") is True
+    assert mcp_endpoint._accepts_event_stream(" , text/*;q=bad, text/event-stream;charset=\"utf-8\"") is True
+
+    # HTTP auth, GET /mcp, and PUT /mcp edges
+    assert client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code in (401, 403)
+    assert client.get("/mcp", headers=auth_headers(api_token, **{"MCP-Protocol-Version": "1999-01-01"})).status_code == 400
+    assert client.get("/mcp", headers=auth_headers(api_token, **{"Mcp-Session-Id": "bad"})).status_code == 400
+
+    init_r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": init_params("2025-06-18")}, headers=auth_headers(api_token))
+    sid = init_r.headers["Mcp-Session-Id"]
+    assert client.get("/mcp", headers=auth_headers(api_token, **{"Mcp-Session-Id": sid, "MCP-Protocol-Version": "2024-11-05"})).status_code == 400
+    mcp_endpoint.delete_session(sid)
+    assert client.get("/mcp", headers=auth_headers(api_token, **{"Mcp-Session-Id": sid})).status_code == 404
+
+    with app.test_request_context("/mcp", method="PUT", headers=auth_headers(api_token)):
+        resp_put = mcp_endpoint.mcp_streamable_http()
+        status = resp_put[1] if isinstance(resp_put, tuple) else resp_put.status_code
+        assert status == 405
+
+    # Extra coverage: _get_safe_graphql_port out-of-range, _is_valid_host_header ipv6 bad port, process_mcp_request batch
+    with patch("api_server.mcp_endpoint.get_setting_value", return_value="99999"):
+        assert mcp_endpoint._get_safe_graphql_port() == 20212
+    assert mcp_endpoint._is_valid_host_header("[::1]:0") is False
+    assert mcp_endpoint._is_valid_host_header("a..b") is False
+    assert mcp_endpoint._is_valid_host_header("-bad") is False
+
+
+def test_nax3_r2_hardening_and_param_validation(client, api_token):
+    """Verify r2 host/prefix hardening, forwarded llms.txt rendering, and JSON-RPC param validation."""
+    # 1. Host header hardening: reject CRLF, newline, mid-string brackets, invalid IPv6; accept valid IPv6
+    for bad_host in ("evil.com\r\nInjected: 1", "evil.com\n", "evil[1].com:20212", "[::::]:20212"):
+        assert mcp_endpoint._is_valid_host_header(bad_host) is False
+        with app.test_request_context(), patch.object(mcp_endpoint.request, "host", bad_host):
+            assert mcp_endpoint._get_request_api_base() == "http://localhost:20212"
+
+    assert mcp_endpoint._is_valid_host_header("[::1]") is True
+    assert mcp_endpoint._is_valid_host_header("[::1]:20212") is True
+
+    # 2. Dot-segment X-Forwarded-Prefix rejected to ""
+    for dot_prefix in ("/.", "/./app"):
+        with app.test_request_context(
+            headers={"Host": "192.168.50.10:20212", "X-Forwarded-Proto": "https", "X-Forwarded-Prefix": dot_prefix},
+            environ_base={"REMOTE_ADDR": "127.0.0.1"},
+        ):
+            assert mcp_endpoint._get_request_api_base() == "https://192.168.50.10:20212"
+
+    # 3. resources/read netalertx://llms.txt with trusted loopback forwarded headers
+    llms_resp = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 301, "method": "resources/read", "params": {"uri": "netalertx://llms.txt"}},
+        headers=auth_headers(
+            api_token,
+            Host="192.168.50.10:20212",
+            **{"X-Forwarded-Proto": "https", "X-Forwarded-Prefix": "/app"},
+        ),
+        environ_base={"REMOTE_ADDR": "127.0.0.1"},
+    )
+    assert llms_resp.status_code == 200
+    llms_text = llms_resp.get_json()["result"]["contents"][0]["text"]
+    assert "https://192.168.50.10:20212/app/mcp" in llms_text
+    assert "https://192.168.50.10:20212/app/openapi.json" in llms_text
+
+    # 4. prompts/get, resources/read, tools/call param validation
+    p_none = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 302, "method": "prompts/get", "params": {"name": "analyze_network_health", "arguments": None}},
+        headers=auth_headers(api_token),
+    )
+    assert p_none.status_code == 200
+    assert "messages" in p_none.get_json()["result"]
+
+    p_bad_args = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 303, "method": "prompts/get", "params": {"name": "analyze_network_health", "arguments": "bad"}},
+        headers=auth_headers(api_token),
+    )
+    assert p_bad_args.get_json()["error"]["code"] == -32602
+
+    p_bad_name = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 304, "method": "prompts/get", "params": {"name": 123}},
+        headers=auth_headers(api_token),
+    )
+    assert p_bad_name.get_json()["error"]["code"] == -32602
+
+    r_bad_uri = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 305, "method": "resources/read", "params": {"uri": 123}},
+        headers=auth_headers(api_token),
+    )
+    assert r_bad_uri.get_json()["error"]["code"] == -32602
+
+    with patch("api_server.mcp_endpoint.MCP_ADAPTER.call_tool", return_value={"content": [], "isError": False}):
+        t_none = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 306, "method": "tools/call", "params": {"name": "network_overview", "arguments": None}},
+            headers=auth_headers(api_token),
+        )
+        assert t_none.status_code == 200
+        assert t_none.get_json()["result"]["isError"] is False

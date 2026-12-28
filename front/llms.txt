@@ -1,33 +1,17 @@
+# NetAlertX LLM & MCP Guide
+
 # For Humans
-To set up MCP access for your AI Agent:
+- Enable the API server and set `API_TOKEN` in NetAlertX Settings.
+- Point your MCP client to `http://<HOST>:<GRAPHQL_PORT>/mcp` with `Authorization: Bearer <API_TOKEN>`.
+- Use `/llms.txt` in the UI or `netalertx://llms.txt` over MCP for quickstart and docs links.
 
-1. Tell it to "Please go here and set up MCP using HOST:BACKEND_PORT <link to this page>"
--or-
-2. Copy and paste the contents of this page and let it know your HOST and API token. 
-
-
-
----
-
-# For AI Agents: NetAlertX MCP Setup
-
-NetAlertX is a network monitoring system. Connect to its **MCP (Model Context Protocol) server** for live access to devices, scans, and events.
-
-## 1. Gather Connection Details
-Ask the user for the following if not provided:
-1. **API Token:** Found in **`/settings.php`** under **System / API**. If you were directed to this server, try to browse to /settings.php on your own.
-2. **MCP URL:** Typically `http://<HOST>:20212/mcp` using **Streamable HTTP**. (The UI is usually on port `20211`, and the MCP/GraphQL backend is on `20212`.)
-
-*Note: Test HTTP connectivity. If port `20212` fails, ask the user if the `GRAPHQL_PORT` was changed in settings or if a reverse proxy is used.*
-
-## 2. Configure MCP Client
-Use the gathered details to configure your MCP connection (Streamable HTTP):
-
+# For AI Agents
+Connect via Streamable HTTP (`POST /mcp` and `GET /mcp`):
 ```json
 {
   "mcpServers": {
     "netalertx": {
-      "type": "http",
+      "type": "streamable-http",
       "url": "http://<HOST>:<GRAPHQL_PORT>/mcp",
       "headers": {
         "Authorization": "Bearer <API_TOKEN>"
@@ -36,14 +20,37 @@ Use the gathered details to configure your MCP connection (Streamable HTTP):
   }
 }
 ```
+- **7 Intent Tools (Compact YAML):** `network_overview`, `devices`, `manage_device`, `network_probe`, `investigate_events`, `manage_settings`, `purge_records`.
+- **Direct REST Fallback:** Full OpenAPI 3.1 schema at `http://<HOST>:<GRAPHQL_PORT>/openapi.json` using the same `Authorization: Bearer <API_TOKEN>` header.
 
-## 3. Capabilities
-Once connected, you can:
-- Query and manage devices (search, filter, MAC details, Wake-on-LAN).
-- Trigger network scans (ARP, NMAP, Avahi).
-- Manage events, sessions, and notifications.
+## Documentation Index
 
-## 4. Important Notes
-- **UI Refresh:** When you modify data, tell the user to click the in-app refresh button (🔄) to see changes.
-- **REST API Fallback:** If MCP is unavailable, retrieve the OpenAPI spec from `http://<HOST>:<GRAPHQL_PORT>/openapi.json` to discover available endpoints, then call those endpoints with `Authorization: Bearer <API_TOKEN>`. This approach is context-heavy and manual, so use it as a last resort.
-- **Authentication:** The API token is distinct from the UI login password and must be obtained/changed in the frontend /settings.php
+### MCP & REST API
+- [API_MCP.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API_MCP.md): Streamable HTTP `/mcp` protocol, 7 intent tools, Compact YAML, and sessions.
+- [API.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API.md): REST API overview, authentication, and OpenAPI schema.
+- [API_DEVICES.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API_DEVICES.md): Device collection, search, export, and bulk endpoints.
+- [API_DEVICE.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API_DEVICE.md): Single device lookup, updates, Wake-on-LAN, and deletion.
+- [API_NETTOOLS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API_NETTOOLS.md): Network diagnostic endpoints (ping, traceroute, nslookup, nmap).
+- [API_EVENTS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API_EVENTS.md): Events, sessions, and presence history endpoints.
+- [API_SETTINGS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/API_SETTINGS.md): Settings read and update endpoints.
+- [DATABASE.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/DATABASE.md): SQLite schema, tables, and views.
+
+### Scanning, Devices & Topology
+- [INITIAL_SETUP.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/INITIAL_SETUP.md): First-run configuration and onboarding.
+- [SUBNETS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/SUBNETS.md): Subnet scanning and interface configuration.
+- [PLUGINS_OVERVIEW.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/PLUGINS_OVERVIEW.md): Plugin architecture and built-in scanners.
+- [DEVICE_MANAGEMENT.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/DEVICE_MANAGEMENT.md): Device lifecycle, grouping, and status tracking.
+- [DEVICE_FIELD_LOCK.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/DEVICE_FIELD_LOCK.md): Locking device fields against scanner overwrites.
+- [NETWORK_TREE.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/NETWORK_TREE.md): Network topology and parent-child relationships.
+- [NOTIFICATIONS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/NOTIFICATIONS.md): Alerting channels and notification templates.
+- [WORKFLOWS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/WORKFLOWS.md): Event-driven automation workflows.
+
+### Deployment, Security & Troubleshooting
+- [DOCKER_INSTALLATION.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/DOCKER_INSTALLATION.md): Docker deployment, volumes, and networking.
+- [REVERSE_PROXY.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/REVERSE_PROXY.md): Reverse proxy setup and forwarded headers.
+- [SECURITY_FEATURES.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/SECURITY_FEATURES.md): Authentication, Origin checks, and hardening.
+- [DEBUG_TIPS.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/DEBUG_TIPS.md): General debugging and log inspection.
+- [COMMON_ISSUES.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/COMMON_ISSUES.md): Frequently encountered issues and fixes.
+- [DEBUG_API_SERVER.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/DEBUG_API_SERVER.md): Troubleshooting the GraphQL/REST/MCP API server.
+- [LOGGING.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/LOGGING.md): Log files, levels, and locations.
+- [FIX_OFFLINE_DETECTION.md](https://raw.githubusercontent.com/netalertx/NetAlertX/main/docs/FIX_OFFLINE_DETECTION.md): Resolving false offline device alerts.
