@@ -26,10 +26,19 @@ _SCRIPT_STYLE_RE = re.compile(r"<(script|style|svg)\b[^>]*>.*?</\1\s*>", re.IGNO
 _TAG_RE = re.compile(r"<[^>]+>")
 _URI_RE = re.compile(r"\b(?:javascript|vbscript|data)\s*:[^\s<>\"']*", re.IGNORECASE)
 _EVENT_RE = re.compile(r"\bon\w+\s*=", re.IGNORECASE)
-_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_ANSI_RE = re.compile(r"(?:\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])|\x9b[0-?]*[ -/]*[@-~])")
+_ENTITY_ANSI_RE = re.compile(r"&#(?:0*27|[xX]0*1[bB]);?(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|&#0*7;?|&#[xX]0*7;?|\x1b\\)|[@-Z\\-_])")
+_NL_SPACE_RE = re.compile(r" *\n *")
 _HSPACE_RE = re.compile(r" {2,}")
+_PRESERVE_EMPTY_LIST_KEYS = frozenset({"items", "lines", "sessions", "unread", "all", "valid_choices", "candidates"})
 _URL_USERINFO_RE = re.compile(r"([a-z][a-z0-9+.-]*://[^/\s:@\"']+):[^/\s@\"']+@", re.IGNORECASE)
-_QUERY_CRED_RE = re.compile(r"([?&](?:api_token|access_token|token|password|secret|apikey|key)=)([^&\s\"'<>)\]]+)", re.IGNORECASE)
+_QUERY_CRED_RE = re.compile(
+    r"([?&](?:api_token|access_token|token|password|passwd|pass|pwd|secret|apikey|api_key|key|auth)=)([^&\s\"'<>)\]]+)",
+    re.IGNORECASE,
+)
+_NOTIFY_URI_RE = re.compile(r"((?:tgram|discord|slack)://)[^\s\"'<>)\],;]+", re.IGNORECASE)
+_TELEGRAM_BOT_RE = re.compile(r"(https?://api\.telegram\.org/bot)[^\s/\"'<>)\],;]+", re.IGNORECASE)
 _AUTH_HDR_RE = re.compile(r"\b(Bearer|Basic)\s+([^\s\"'<>)\],;]+)", re.IGNORECASE)
 _ASSIGN_SECRET_RE = re.compile(
     r"""(?<![A-Za-z0-9_])(["']?(?:[A-Za-z0-9_]*(?:_PASS|_TOKEN|_SECRET|_KEY|SHA256|WEBHOOK_URL)[A-Za-z0-9_]*"""
@@ -56,7 +65,12 @@ def prune_empty(value: Any) -> Any:
     if isinstance(value, str):
         return None if value in _EMPTY_SENTINELS else value
     if isinstance(value, dict):
-        return {k: pv for k, v in value.items() if not _is_empty_val(pv := prune_empty(v))}
+        out: dict[Any, Any] = {}
+        for k, v in value.items():
+            pv = prune_empty(v)
+            if not _is_empty_val(pv) or (k in _PRESERVE_EMPTY_LIST_KEYS and isinstance(v, list)):
+                out[k] = pv
+        return out
     if isinstance(value, (list, tuple)):
         return [pv for item in value if not _is_empty_val(pv := prune_empty(item))]
     return value
@@ -97,6 +111,8 @@ def _dump_node(node: Any, indent: int) -> list[str]:
                 lines.extend(_emit_block_scalar(f"{ks}: ", v, pad))
             elif isinstance(v, list) and v and all(_is_flat_scalar(x) for x in v) and len(inline := "[" + ", ".join(_yaml_scalar(x) for x in v) + "]") <= 100:
                 lines.append(f"{pad}{ks}: {inline}")
+            elif isinstance(v, list) and not v:
+                lines.append(f"{pad}{ks}: []")
             elif isinstance(v, (dict, list)) and v:
                 lines.extend([f"{pad}{ks}:", *_dump_node(v, indent + 2)])
             else:
@@ -129,18 +145,30 @@ def dump_compact_yaml(data: Any) -> str:
     return "\n".join(_dump_node(pruned, 0))
 
 
+def strip_ansi(text: Any) -> str:
+    """Strip ECMA-48 / VT100 CSI, OSC, Fe, C1 CSI, and HTML-entity ESC ANSI escape sequences."""
+    if text is None:
+        return ""
+    s = text if isinstance(text, str) else str(text)
+    return _ANSI_RE.sub("", _ENTITY_ANSI_RE.sub("", s))
+
+
 def clean_text(raw: Any, max_len: int = 500) -> str:
-    """Unescape HTML, strip badges/tags/scripts/URIs/handlers, normalize whitespace, and truncate."""
+    """Strip ANSI/control chars, unescape HTML, strip tags/scripts/URIs/handlers, normalize whitespace, and truncate."""
     if raw is None:
         return ""
-    s = _FAV_BADGE_RE.sub("", raw if isinstance(raw, str) else str(raw))
+    s = strip_ansi(_FAV_BADGE_RE.sub("", raw if isinstance(raw, str) else str(raw)))
     for _ in range(3):
         if (unescaped := html.unescape(s)) == s:
             break
         s = unescaped
-    for rx in (_CTRL_RE, _SCRIPT_STYLE_RE, _TAG_RE, _URI_RE, _EVENT_RE):
+    s = s.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
+    s = _CTRL_RE.sub("", strip_ansi(s))
+    for rx in (_SCRIPT_STYLE_RE, _TAG_RE, _URI_RE, _EVENT_RE):
         s = rx.sub("", s)
-    return _HSPACE_RE.sub(" ", s.replace("\xa0", " ")).strip()[:max_len]
+    s = _CTRL_RE.sub("", s).replace("\xa0", " ")
+    s = _NL_SPACE_RE.sub("\n", _HSPACE_RE.sub(" ", s))
+    return s.strip()[:max_len]
 
 
 def _redact_assign(m: re.Match[str]) -> str:
@@ -149,12 +177,14 @@ def _redact_assign(m: re.Match[str]) -> str:
     return f"{head}{q}<redacted>{q}"
 
 
-def redact_secrets(text: str) -> str:
-    """Scrub URL userinfo, query credentials, auth headers, and secret assignments."""
+def redact_secrets(text: Any) -> str:
+    """Scrub URL userinfo, query credentials, notification URIs, auth headers, and secret assignments."""
     if text is None:
         return ""
     s = _URL_USERINFO_RE.sub(r"\1:<redacted>@", str(text))
     s = _QUERY_CRED_RE.sub(r"\1<redacted>", s)
+    s = _NOTIFY_URI_RE.sub(r"\1<redacted>", s)
+    s = _TELEGRAM_BOT_RE.sub(r"\1<redacted>", s)
     s = _AUTH_HDR_RE.sub(r"\1 <redacted>", s)
     return _ASSIGN_SECRET_RE.sub(_redact_assign, s)
 

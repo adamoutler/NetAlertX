@@ -1,0 +1,10 @@
+=== py_compile ===
+EXIT 0
+=== flake8 ===
+EXIT 0
+=== check_dependency_mirroring ===
+No dependency-mirroring gap detected.
+EXIT 0
+=== em/en-dash check ===
+em/en-dash clean
+EXIT 0

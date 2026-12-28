@@ -1,0 +1,200 @@
+diff --git a/server/api_server/mcp_helpers.py b/server/api_server/mcp_helpers.py
+index b1302f657..7bb1bad8d 100644
+--- a/server/api_server/mcp_helpers.py
++++ b/server/api_server/mcp_helpers.py
+@@ -26,10 +26,19 @@ _SCRIPT_STYLE_RE = re.compile(r"<(script|style|svg)\b[^>]*>.*?</\1\s*>", re.IGNO
+ _TAG_RE = re.compile(r"<[^>]+>")
+ _URI_RE = re.compile(r"\b(?:javascript|vbscript|data)\s*:[^\s<>\"']*", re.IGNORECASE)
+ _EVENT_RE = re.compile(r"\bon\w+\s*=", re.IGNORECASE)
+-_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
++_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
++_ANSI_RE = re.compile(r"(?:\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])|\x9b[0-?]*[ -/]*[@-~])")
++_ENTITY_ANSI_RE = re.compile(r"&#(?:0*27|[xX]0*1[bB]);?(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|&#0*7;?|&#[xX]0*7;?|\x1b\\)|[@-Z\\-_])")
++_NL_SPACE_RE = re.compile(r" *\n *")
+ _HSPACE_RE = re.compile(r" {2,}")
++_PRESERVE_EMPTY_LIST_KEYS = frozenset({"items", "lines", "sessions", "unread", "all", "valid_choices", "candidates"})
+ _URL_USERINFO_RE = re.compile(r"([a-z][a-z0-9+.-]*://[^/\s:@\"']+):[^/\s@\"']+@", re.IGNORECASE)
+-_QUERY_CRED_RE = re.compile(r"([?&](?:api_token|access_token|token|password|secret|apikey|key)=)([^&\s\"'<>)\]]+)", re.IGNORECASE)
++_QUERY_CRED_RE = re.compile(
++    r"([?&](?:api_token|access_token|token|password|passwd|pass|pwd|secret|apikey|api_key|key|auth)=)([^&\s\"'<>)\]]+)",
++    re.IGNORECASE,
++)
++_NOTIFY_URI_RE = re.compile(r"((?:tgram|discord|slack)://)[^\s\"'<>)\],;]+", re.IGNORECASE)
++_TELEGRAM_BOT_RE = re.compile(r"(https?://api\.telegram\.org/bot)[^\s/\"'<>)\],;]+", re.IGNORECASE)
+ _AUTH_HDR_RE = re.compile(r"\b(Bearer|Basic)\s+([^\s\"'<>)\],;]+)", re.IGNORECASE)
+ _ASSIGN_SECRET_RE = re.compile(
+     r"""(?<![A-Za-z0-9_])(["']?(?:[A-Za-z0-9_]*(?:_PASS|_TOKEN|_SECRET|_KEY|SHA256|WEBHOOK_URL)[A-Za-z0-9_]*"""
+@@ -56,7 +65,12 @@ def prune_empty(value: Any) -> Any:
+     if isinstance(value, str):
+         return None if value in _EMPTY_SENTINELS else value
+     if isinstance(value, dict):
+-        return {k: pv for k, v in value.items() if not _is_empty_val(pv := prune_empty(v))}
++        out: dict[Any, Any] = {}
++        for k, v in value.items():
++            pv = prune_empty(v)
++            if not _is_empty_val(pv) or (k in _PRESERVE_EMPTY_LIST_KEYS and isinstance(v, list)):
++                out[k] = pv
++        return out
+     if isinstance(value, (list, tuple)):
+         return [pv for item in value if not _is_empty_val(pv := prune_empty(item))]
+     return value
+@@ -97,6 +111,8 @@ def _dump_node(node: Any, indent: int) -> list[str]:
+                 lines.extend(_emit_block_scalar(f"{ks}: ", v, pad))
+             elif isinstance(v, list) and v and all(_is_flat_scalar(x) for x in v) and len(inline := "[" + ", ".join(_yaml_scalar(x) for x in v) + "]") <= 100:
+                 lines.append(f"{pad}{ks}: {inline}")
++            elif isinstance(v, list) and not v:
++                lines.append(f"{pad}{ks}: []")
+             elif isinstance(v, (dict, list)) and v:
+                 lines.extend([f"{pad}{ks}:", *_dump_node(v, indent + 2)])
+             else:
+@@ -129,18 +145,30 @@ def dump_compact_yaml(data: Any) -> str:
+     return "\n".join(_dump_node(pruned, 0))
+ 
+ 
++def strip_ansi(text: Any) -> str:
++    """Strip ECMA-48 / VT100 CSI, OSC, Fe, C1 CSI, and HTML-entity ESC ANSI escape sequences."""
++    if text is None:
++        return ""
++    s = text if isinstance(text, str) else str(text)
++    return _ANSI_RE.sub("", _ENTITY_ANSI_RE.sub("", s))
++
++
+ def clean_text(raw: Any, max_len: int = 500) -> str:
+-    """Unescape HTML, strip badges/tags/scripts/URIs/handlers, normalize whitespace, and truncate."""
++    """Strip ANSI/control chars, unescape HTML, strip tags/scripts/URIs/handlers, normalize whitespace, and truncate."""
+     if raw is None:
+         return ""
+-    s = _FAV_BADGE_RE.sub("", raw if isinstance(raw, str) else str(raw))
++    s = strip_ansi(_FAV_BADGE_RE.sub("", raw if isinstance(raw, str) else str(raw)))
+     for _ in range(3):
+         if (unescaped := html.unescape(s)) == s:
+             break
+         s = unescaped
+-    for rx in (_CTRL_RE, _SCRIPT_STYLE_RE, _TAG_RE, _URI_RE, _EVENT_RE):
++    s = s.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
++    s = _CTRL_RE.sub("", strip_ansi(s))
++    for rx in (_SCRIPT_STYLE_RE, _TAG_RE, _URI_RE, _EVENT_RE):
+         s = rx.sub("", s)
+-    return _HSPACE_RE.sub(" ", s.replace("\xa0", " ")).strip()[:max_len]
++    s = _CTRL_RE.sub("", s).replace("\xa0", " ")
++    s = _NL_SPACE_RE.sub("\n", _HSPACE_RE.sub(" ", s))
++    return s.strip()[:max_len]
+ 
+ 
+ def _redact_assign(m: re.Match[str]) -> str:
+@@ -149,12 +177,14 @@ def _redact_assign(m: re.Match[str]) -> str:
+     return f"{head}{q}<redacted>{q}"
+ 
+ 
+-def redact_secrets(text: str) -> str:
+-    """Scrub URL userinfo, query credentials, auth headers, and secret assignments."""
++def redact_secrets(text: Any) -> str:
++    """Scrub URL userinfo, query credentials, notification URIs, auth headers, and secret assignments."""
+     if text is None:
+         return ""
+     s = _URL_USERINFO_RE.sub(r"\1:<redacted>@", str(text))
+     s = _QUERY_CRED_RE.sub(r"\1<redacted>", s)
++    s = _NOTIFY_URI_RE.sub(r"\1<redacted>", s)
++    s = _TELEGRAM_BOT_RE.sub(r"\1<redacted>", s)
+     s = _AUTH_HDR_RE.sub(r"\1 <redacted>", s)
+     return _ASSIGN_SECRET_RE.sub(_redact_assign, s)
+ 
+diff --git a/test/api_endpoints/test_mcp_helpers.py b/test/api_endpoints/test_mcp_helpers.py
+index 364527784..3a433c0bf 100644
+--- a/test/api_endpoints/test_mcp_helpers.py
++++ b/test/api_endpoints/test_mcp_helpers.py
+@@ -15,6 +15,7 @@ from api_server.mcp_helpers import (
+     prune_empty,
+     redact_secrets,
+     resolve_device,
++    strip_ansi,
+ )
+ 
+ 
+@@ -42,6 +43,28 @@ class TestPruneEmpty:
+             "nested": {"a": 0, "c": [1]},
+         }
+ 
++    def test_preserves_empty_result_list_keys_only_when_list(self):
++        data = {
++            "items": [],
++            "lines": [],
++            "sessions": [],
++            "unread": [],
++            "all": [],
++            "valid_choices": [],
++            "candidates": [],
++            "tags": [],
++        }
++        assert prune_empty(data) == {
++            "items": [],
++            "lines": [],
++            "sessions": [],
++            "unread": [],
++            "all": [],
++            "valid_choices": [],
++            "candidates": [],
++        }
++        assert prune_empty({"candidates": None, "items": "", "lines": {}}) == {}
++
+     def test_scalars_and_tuples(self):
+         assert prune_empty(0) == 0
+         assert prune_empty(False) is False
+@@ -55,6 +78,7 @@ class TestDumpCompactYaml:
+         assert dump_compact_yaml({}) == "{}"
+         assert dump_compact_yaml([]) == "[]"
+         assert dump_compact_yaml({"a": None, "b": ""}) == "{}"
++        assert dump_compact_yaml({"items": [], "tags": []}) == "items: []"
+ 
+     def test_quoting_and_scalars(self):
+         out = dump_compact_yaml({
+@@ -124,9 +148,24 @@ class TestCleanText:
+         raw = '<span class="text-yellow">&#9733</span>&nbsp;Router<script>alert(1)</script><style>body{}</style>'
+         assert clean_text(raw) == "Router"
+         assert clean_text("<svg><title>evil</title></svg>Safe") == "Safe"
+-        assert clean_text("jav\x00ascript:alert(1) on\x00click=evil() data:text/html,hi  hello\r\n\tworld", max_len=50) == "evil() hello\n\tworld"
++        assert clean_text("jav\x00ascript:alert(1) on\x00click=evil() data:text/html,hi  hello\r\n\tworld", max_len=50) == "evil() hello\nworld"
+         assert clean_text("a" * 600, max_len=50) == "a" * 50
+ 
++    def test_strip_ansi_and_control_ordering(self):
++        assert strip_ansi(None) == ""
++        assert strip_ansi(123) == "123"
++        assert strip_ansi("\x1b[35m\x1b[1m[Config]\x1b[0m") == "[Config]"
++        assert strip_ansi("\x1b]0;title\x07ok\x1b]2;st\x1b\\!") == "ok!"
++        assert strip_ansi("\x1bMup\x1b_app") == "upapp"
++        assert strip_ansi("&#x1b;[31mEntityAnsi&#27;[0m") == "EntityAnsi"
++        assert clean_text("\x1b[31mred\x1b[0m\x85\x9f line1 \r\n \t line2  ") == "red line1\nline2"
++        assert clean_text("Root switch \x07\nline2") == "Root switch\nline2"
++        assert clean_text("&#7;&#x1b;[31mAlert\x1b[0m") == "Alert"
++        assert clean_text("\x9b31mC1Alert\x9b0m") == "C1Alert"
++        assert "\u0007" not in dump_compact_yaml({"comments": clean_text("Root switch \x07\nline2")})
++        yaml_out = dump_compact_yaml({"msg": clean_text("line1  \r\n  line2\t ")})
++        assert yaml_out == "msg: |\n  line1\n  line2"
++
+ 
+ class TestRedactSecrets:
+     def test_redacts_urls_queries_headers_and_assignments(self):
+@@ -170,6 +209,23 @@ class TestRedactSecrets:
+         assert redact_secrets(f"SMTP_PASS='{sec} two words'") == "SMTP_PASS='<redacted>'"
+         assert redact_secrets("BYPASS=0") == "BYPASS=0"
+ 
++    def test_redacts_notification_uris_expanded_query_and_ansi_wrapped(self):
++        apprise = "mailto://user@host?from=a&pass=pw_demo_123&pwd=pw_demo_456&api_key=tok_demo_123&auth=tok_demo_456"
++        red_apprise = redact_secrets(apprise)
++        assert "pw_demo_123" not in red_apprise
++        assert "pw_demo_456" not in red_apprise
++        assert "tok_demo_123" not in red_apprise
++        assert "tok_demo_456" not in red_apprise
++        assert "pass=<redacted>&pwd=<redacted>&api_key=<redacted>&auth=<redacted>" in red_apprise
++
++        assert redact_secrets("tgram://tok_demo_123/chat_1") == "tgram://<redacted>"
++        assert redact_secrets("discord://wh_demo_123/tok_demo_123") == "discord://<redacted>"
++        assert redact_secrets("slack://tok_demo_123/chan") == "slack://<redacted>"
++        assert redact_secrets("https://api.telegram.org/bot12345:tok_demo_123/sendMessage") == (
++            "https://api.telegram.org/bot<redacted>/sendMessage"
++        )
++        assert redact_secrets(strip_ansi("API_TOKEN=\x1b[32mtok_demo_123\x1b[0m")) == "API_TOKEN=<redacted>"
++
+ 
+ class TestResolveDevice:
+     def _repo(self):

@@ -15,6 +15,7 @@ from api_server.mcp_helpers import (
     prune_empty,
     redact_secrets,
     resolve_device,
+    strip_ansi,
 )
 
 
@@ -42,6 +43,28 @@ class TestPruneEmpty:
             "nested": {"a": 0, "c": [1]},
         }
 
+    def test_preserves_empty_result_list_keys_only_when_list(self):
+        data = {
+            "items": [],
+            "lines": [],
+            "sessions": [],
+            "unread": [],
+            "all": [],
+            "valid_choices": [],
+            "candidates": [],
+            "tags": [],
+        }
+        assert prune_empty(data) == {
+            "items": [],
+            "lines": [],
+            "sessions": [],
+            "unread": [],
+            "all": [],
+            "valid_choices": [],
+            "candidates": [],
+        }
+        assert prune_empty({"candidates": None, "items": "", "lines": {}}) == {}
+
     def test_scalars_and_tuples(self):
         assert prune_empty(0) == 0
         assert prune_empty(False) is False
@@ -55,6 +78,7 @@ class TestDumpCompactYaml:
         assert dump_compact_yaml({}) == "{}"
         assert dump_compact_yaml([]) == "[]"
         assert dump_compact_yaml({"a": None, "b": ""}) == "{}"
+        assert dump_compact_yaml({"items": [], "tags": []}) == "items: []"
 
     def test_quoting_and_scalars(self):
         out = dump_compact_yaml({
@@ -124,8 +148,23 @@ class TestCleanText:
         raw = '<span class="text-yellow">&#9733</span>&nbsp;Router<script>alert(1)</script><style>body{}</style>'
         assert clean_text(raw) == "Router"
         assert clean_text("<svg><title>evil</title></svg>Safe") == "Safe"
-        assert clean_text("jav\x00ascript:alert(1) on\x00click=evil() data:text/html,hi  hello\r\n\tworld", max_len=50) == "evil() hello\n\tworld"
+        assert clean_text("jav\x00ascript:alert(1) on\x00click=evil() data:text/html,hi  hello\r\n\tworld", max_len=50) == "evil() hello\nworld"
         assert clean_text("a" * 600, max_len=50) == "a" * 50
+
+    def test_strip_ansi_and_control_ordering(self):
+        assert strip_ansi(None) == ""
+        assert strip_ansi(123) == "123"
+        assert strip_ansi("\x1b[35m\x1b[1m[Config]\x1b[0m") == "[Config]"
+        assert strip_ansi("\x1b]0;title\x07ok\x1b]2;st\x1b\\!") == "ok!"
+        assert strip_ansi("\x1bMup\x1b_app") == "upapp"
+        assert strip_ansi("&#x1b;[31mEntityAnsi&#27;[0m") == "EntityAnsi"
+        assert clean_text("\x1b[31mred\x1b[0m\x85\x9f line1 \r\n \t line2  ") == "red line1\nline2"
+        assert clean_text("Root switch \x07\nline2") == "Root switch\nline2"
+        assert clean_text("&#7;&#x1b;[31mAlert\x1b[0m") == "Alert"
+        assert clean_text("\x9b31mC1Alert\x9b0m") == "C1Alert"
+        assert "\u0007" not in dump_compact_yaml({"comments": clean_text("Root switch \x07\nline2")})
+        yaml_out = dump_compact_yaml({"msg": clean_text("line1  \r\n  line2\t ")})
+        assert yaml_out == "msg: |\n  line1\n  line2"
 
 
 class TestRedactSecrets:
@@ -169,6 +208,23 @@ class TestRedactSecrets:
         assert redact_secrets(f'{{"password": "{sec} with spaces, ok"}}') == '{"password": "<redacted>"}'
         assert redact_secrets(f"SMTP_PASS='{sec} two words'") == "SMTP_PASS='<redacted>'"
         assert redact_secrets("BYPASS=0") == "BYPASS=0"
+
+    def test_redacts_notification_uris_expanded_query_and_ansi_wrapped(self):
+        apprise = "mailto://user@host?from=a&pass=pw_demo_123&pwd=pw_demo_456&api_key=tok_demo_123&auth=tok_demo_456"
+        red_apprise = redact_secrets(apprise)
+        assert "pw_demo_123" not in red_apprise
+        assert "pw_demo_456" not in red_apprise
+        assert "tok_demo_123" not in red_apprise
+        assert "tok_demo_456" not in red_apprise
+        assert "pass=<redacted>&pwd=<redacted>&api_key=<redacted>&auth=<redacted>" in red_apprise
+
+        assert redact_secrets("tgram://tok_demo_123/chat_1") == "tgram://<redacted>"
+        assert redact_secrets("discord://wh_demo_123/tok_demo_123") == "discord://<redacted>"
+        assert redact_secrets("slack://tok_demo_123/chan") == "slack://<redacted>"
+        assert redact_secrets("https://api.telegram.org/bot12345:tok_demo_123/sendMessage") == (
+            "https://api.telegram.org/bot<redacted>/sendMessage"
+        )
+        assert redact_secrets(strip_ansi("API_TOKEN=\x1b[32mtok_demo_123\x1b[0m")) == "API_TOKEN=<redacted>"
 
 
 class TestResolveDevice:

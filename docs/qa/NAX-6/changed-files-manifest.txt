@@ -1,0 +1,9 @@
+9caf0eae559c653b4b9b92b166e887db0aefef62d4bca016e817f2b46b1a8c5f  server/api_server/mcp_helpers.py
+4b73df1aa8e8f00980e68909b1486ead80157f8ac088fee3d7c52a5ba8470d0b  test/api_endpoints/test_mcp_helpers.py
+6542d215108d64473faddd984031a253896fc8d6bc5a881e2aeab71be5bab7a5  docs/qa/NAX-6/git-diff.patch
+cdf74090cd017120a58f98fc16c68f2620a1feccf3c971a3d726a92274aafd3a  docs/qa/NAX-6/unit-test-results.txt
+7648894938fc69346a51c30e5e2ede4c1cbd840ab0c71df4877f4ed272705512  docs/qa/NAX-6/build-check.txt
+6c5e21f7d469eff507b7dcb4a7ee03c3c8016e862b3585b7cf8e5b2766719786  docs/qa/NAX-6/api-specialist-review.md
+776a582d06bd15aa84e9af9e6c3f8ac5f8a7f38d330aa7ed4099fa5bf1eaa46a  docs/qa/NAX-6/ui-specialist-review.md
+6dd6f656acce28a8dbf95c86836f5f947e06704a4fddbdb6a0e219f1ceeb347b  docs/qa/NAX-6/message-to-reality-checker.md
+d1cfe903529fe996cf233abc4043b2a88cab3bf1ea0e1158f80653f45f2bebb1  docs/qa/NAX-6/reality-checker-report.md
