@@ -9,6 +9,10 @@ import json
 import math
 import os
 import re
+import secrets
+import stat
+import socket
+import subprocess
 from collections import deque
 from datetime import timedelta
 from typing import Any
@@ -23,6 +27,7 @@ from api_server.mcp_helpers import (
     dump_compact_yaml,
     redact_secrets,
     resolve_device,
+    strip_ansi,
 )
 from api_server.nettools_endpoint import (
     internet_info,
@@ -70,15 +75,56 @@ _PURGE_OPS = frozenset(
     {"delete_device", "delete_unknown_devices", "delete_empty_macs", "delete_device_events", "delete_old_events", "reset_device_props", "clean_log"}
 )
 _SECRET_KEY_RE = re.compile(
-    r"(?:^|_)(?:PASS|PASSWORD|PASSWD|PWD|SETPWD|TOKEN|SECRET|APIKEY|API_KEY|PRIVATE_KEY|CLIENT_SECRET|WEBHOOK|SHA256|BEARER|COOKIE)(?:_|$)",
+    r"(?:^|[^A-Za-z0-9])(?:PASS|PASSWORD|PASSWD|PWD|SETPWD|TOKEN|SECRET|APIKEY|API[_-]?KEY|PRIVATE[_-]?KEY|"
+    r"CLIENT[_-]?SECRET|USER[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?TOKEN|KEY|WEBHOOK|SHA256|BEARER|COOKIE|"
+    r"CUSTOM[_-]?HEADERS|URL[_-]?QUERY[_-]?STRING|COMMUNITY|AUTHORIZATION)\d*(?:[^A-Za-z0-9]|\Z)"
+    r"|(?:token|secret|passwd|password|apikey|webhook|bearer|privatekey|clientsecret|encryptionkey|"
+    r"userkey|authtoken|authheader|authorization|sshkey|masterkey|signingkey|jwttoken|oauthtoken|"
+    r"csrftoken|smtppass|dbpass|adminpass|proxypass|webhookurl|smtppassword|dbpassword|userpassword|"
+    r"adminpassword|apipassword|accesskey|cookie|hmackey|aeskey|rsakey|licensekey|sessionkey|"
+    r"enckey|authkey|apipass|mailpass|redispass|ldappass|bindpass|smtppwd|dbpwd|"
+    r"passphrase|privkey|credential|mysqlpass|ftppass|sshpass|adminpwd|userpwd|mailpwd)",
     re.IGNORECASE,
 )
+_EXPLICIT_SECRET_KEYS = frozenset({
+    "TELEGRAM_URL", "APPRISE_URL", "DDNS_UPDATE_URL", "NTFY_TOPIC", "NTFY_CUSTOM_HEADERS",
+    "UNIFIAPI_sites", "RSTIMPRT_imports", "SNMPDSC_routers", "PUSHOVER_USER_KEY", "SYNC_encryption_key",
+})
+_EXPLICIT_SECRET_KEYS_LOWER = frozenset(k.lower() for k in _EXPLICIT_SECRET_KEYS)
 _PATH_RE = re.compile(r"(?<![A-Za-z0-9:])/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]*")
-_IMMUTABLE_KEYS = frozenset({"API_TOKEN", "MCP_DISABLED_TOOLS", "CORS_ORIGINS", "GRAPHQL_PORT"})
-_IMMUTABLE_PREFIXES = ("SETPWD_", "AUTH_", "LDAP_", "SYNC_")
-_LOG_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.log$")
-_MAC_RE = re.compile(r"^(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$")
+_IMMUTABLE_KEYS = frozenset({
+    "API_TOKEN", "MCP_DISABLED_TOOLS", "CORS_ORIGINS", "GRAPHQL_PORT",
+    "API_CUSTOM_SQL", "BACKEND_API_URL", "REPORT_DASHBOARD_URL", "LOADED_PLUGINS",
+    "DISCOVER_PLUGINS", "SCAN_SUBNETS", "VERSION", "UI_ICONS", "CUSTPROP_icon",
+    "NEWDEV_devIcon", "NEWDEV_devCustomProps", "SNMPDSC_routers", "DOCKERDISC_hosts",
+    "RSTIMPRT_imports", "UNIFIAPI_sites", "WEBMON_urls_to_check", "DHCPLSS_paths_to_check",
+    "CSVBCKP_location", "CSVBCKP_overwrite", "FREEBOX_address",
+})
+_IMMUTABLE_KEYS_LOWER = frozenset(k.lower() for k in _IMMUTABLE_KEYS)
+_IMMUTABLE_PREFIXES = ("SETPWD_", "AUTH_", "LDAP_", "SYNC_", "MCP_", "NETALERTX_")
+_IMMUTABLE_PREFIXES_LOWER = tuple(p.lower() for p in _IMMUTABLE_PREFIXES)
+_IMMUTABLE_TOKEN_RE = re.compile(
+    r"(?:^|_)(?:CMD|ARGS|ARG|SQL|PATH|PATHS|LOCATION|URL|URLS|HOST|HOSTS|SERVER|BROKER|SCRIPT|EXEC|ICON|ICONS|CUSTOMPROPS)\d*(?:_|\Z)"
+    r"|(?:api|plugin|custom|check|smtp|db|backup|exec|script|server|web|report|csv|dhcp)"
+    r"(?:cmd|args?|sql|paths?|location|urls?|hosts?|server|broker|script|exec|icons?|customprops)\d*(?:[_\d-]|\Z)"
+    r"|(?-i:(?:Cmd|Args?|Sql|Paths?|Location|Urls?|Hosts?|Server|Broker|Script|Exec|Icons?|CustomProps)(?:[_\d-]|(?=[A-Z])|\Z))"
+    r"|(?-i:^(?:cmd|url|sql|host|path|exec|script|server)[A-Z])",
+    re.IGNORECASE,
+)
+_SETTING_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}\Z")
+_LOG_NAME_RE = re.compile(r"^(?:plugins/)?[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.log\Z")
+_BLOCKED_IMDS_V6 = ipaddress.IPv6Address("fd00:ec2::254")
+_NAT64_NET = ipaddress.IPv6Network("64:ff9b::/96")
+_NAT64_LOCAL_NET = ipaddress.IPv6Network("64:ff9b:1::/48")
+_IPV4_TRANSLATED_NET = ipaddress.IPv6Network("::ffff:0:0:0/96")
+_IPV4_ZERO_NET = ipaddress.IPv4Network("0.0.0.0/8")
+_CGNAT_NET = ipaddress.IPv4Network("100.64.0.0/10")
+_BROADCAST_V4 = ipaddress.IPv4Address("255.255.255.255")
+_MAC_RE = re.compile(r"^(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\Z")
+_DNS_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z")
+_DNS_TLD_RE = re.compile(r"^[A-Za-z]{2,63}\Z")
 _STRIP_KEYS = frozenset({"devGUID", "devIcon", "devCustomProps", "devChildrenDynamic", "devChildrenNicsDynamic", "id", "title", "favorite"})
+_FORBIDDEN_LOCK_FIELDS = frozenset({"devIcon", "devCustomProps"})
 _DEVICE_COL_MAP = {
     "alias": "devName", "owner": "devOwner", "device_type": "devType", "vendor": "devVendor",
     "group": "devGroup", "location": "devLocation", "vlan": "devVlan", "parent": "devParentMAC",
@@ -89,6 +135,9 @@ _DEVICE_COL_MAP = {
 _BOOL_INT_COLS = frozenset({"devFavorite", "devAlertDown", "devAlertEvents", "devCanSleep", "devIsArchived", "devIsNew"})
 _TEXT_COLS = frozenset({"devName", "devOwner", "devType", "devVendor", "devGroup", "devLocation", "devVlan", "devParentPort", "devComments"})
 _EVENT_TOTAL_KEYS = ("total", "sessions", "missing", "voided", "new", "down")
+_LOCKABLE_CHOICES = sorted((set(FIELD_SOURCE_MAP.keys()) - {"devMac"} - _FORBIDDEN_LOCK_FIELDS).union(
+    {alias for alias, col in _DEVICE_COL_MAP.items() if col in FIELD_SOURCE_MAP and col != "devMac"}
+))
 
 
 def _schema(props: dict[str, Any], req: list[str] | None = None) -> dict[str, Any]:
@@ -124,8 +173,8 @@ _TOOLS_SPEC: tuple[dict[str, Any], ...] = (
             "parent_port": {"type": "string"}, "favorite": {"type": "boolean"}, "alert_down": {"type": "boolean"},
             "alert_events": {"type": "boolean"}, "can_sleep": {"type": "boolean"}, "archived": {"type": "boolean"},
             "is_new": {"type": "boolean"}, "comments": {"type": "string"},
-            "lock_fields": {"type": "array", "items": {"type": "string"}},
-            "unlock_fields": {"type": "array", "items": {"type": "string"}},
+            "lock_fields": {"type": "array", "items": {"type": "string", "enum": _LOCKABLE_CHOICES}},
+            "unlock_fields": {"type": "array", "items": {"type": "string", "enum": _LOCKABLE_CHOICES}},
             "wake": {"type": "boolean"}, "create_new": {"type": "boolean"},
         }, ["target"]),
     },
@@ -271,13 +320,141 @@ def _log_dir() -> str:
 
 
 def _jail_log_path(log_name: str) -> tuple[str | None, dict[str, Any] | None]:
-    if not isinstance(log_name, str) or not _LOG_NAME_RE.match(log_name):
-        return None, _err("invalid_log_name", "log_name must be a safe basename ending in .log.")
-    base = os.path.realpath(_log_dir())
-    candidate = os.path.realpath(os.path.join(base, log_name))
-    if not candidate.startswith(base + os.sep) or os.path.isdir(candidate):
+    low_name = log_name.lower() if isinstance(log_name, str) else ""
+    if not isinstance(log_name, str) or not log_name or ".." in log_name or ".encoded." in low_name or ".decoded." in low_name or not _LOG_NAME_RE.match(log_name):
+        return None, _err("invalid_log_name", "log_name must be a safe log path ending in .log.")
+    real_base = os.path.realpath(_log_dir())
+    if not os.path.isdir(real_base):
+        return None, _err("log_not_found", "Log directory does not exist.")
+    if log_name.startswith("plugins/") and os.path.islink(os.path.join(real_base, "plugins")):
+        return None, _err("invalid_log_name", "Symlinked plugins log directory is not allowed.")
+    lexical = os.path.join(real_base, *log_name.split("/"))
+    if os.path.islink(lexical):
+        return None, _err("invalid_log_name", "Symlinked log files are not allowed.")
+    real_cand = os.path.realpath(lexical)
+    if os.path.commonpath([real_base, real_cand]) != real_base or real_cand == real_base or os.path.isdir(real_cand):
         return None, _err("path_outside_jail", "Log path escapes allowed log directory.")
-    return candidate, None
+    return real_cand, None
+
+
+def _open_jailed_log(log_name: str) -> tuple[Any, dict[str, Any] | None]:
+    _, jerr = _jail_log_path(log_name)
+    if jerr:
+        return None, jerr
+    real_base = os.path.realpath(_log_dir())
+    parts = log_name.split("/")
+    dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
+    dir_fd = -1
+    sub_fd = -1
+    try:
+        dir_fd = os.open(real_base, dir_flags)
+        open_dir = dir_fd
+        if len(parts) == 2:
+            sub_fd = os.open(parts[0], dir_flags, dir_fd=dir_fd)
+            open_dir = sub_fd
+        fd = os.open(parts[-1], file_flags, dir_fd=open_dir)
+    except FileNotFoundError:
+        return None, _err("log_not_found", f"Log '{log_name}' does not exist.")
+    except OSError as exc:
+        return None, _err("invalid_log_name", f"Cannot open log '{log_name}': {exc}")
+    finally:
+        if sub_fd >= 0:
+            os.close(sub_fd)
+        if dir_fd >= 0:
+            os.close(dir_fd)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            os.close(fd)
+            return None, _err("invalid_log_name", f"Log '{log_name}' is not a regular file.")
+        return os.fdopen(fd, "r", encoding="utf-8", errors="replace"), None
+    except Exception:
+        os.close(fd)
+        raise
+
+
+def _get_all_view_devices(repo: Any) -> list[dict[str, Any]]:
+    rows = repo.getByStatus(None) if hasattr(repo, "getByStatus") else None
+    if isinstance(rows, list) and rows:
+        return rows
+    all_r = repo.getAll() if hasattr(repo, "getAll") else []
+    return all_r or []
+
+
+def _is_blocked_probe_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address, block_private: bool = False) -> bool:
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.scope_id:
+        return True
+    check_ip: ipaddress.IPv4Address | ipaddress.IPv6Address = ip_obj
+    if isinstance(check_ip, ipaddress.IPv6Address):
+        ip_int = int(check_ip)
+        if check_ip.ipv4_mapped is not None:
+            return _is_blocked_probe_ip(check_ip.ipv4_mapped, block_private=block_private)
+        if check_ip in _IPV4_TRANSLATED_NET:
+            return _is_blocked_probe_ip(ipaddress.IPv4Address(check_ip.packed[-4:]), block_private=block_private)
+        if 0 < ip_int <= 0xFFFFFFFF:
+            return _is_blocked_probe_ip(ipaddress.IPv4Address(ip_int), block_private=block_private)
+        if check_ip in _NAT64_LOCAL_NET:
+            return True if block_private else _is_blocked_probe_ip(ipaddress.IPv4Address(check_ip.packed[-4:]), block_private=False)
+        if check_ip in _NAT64_NET:
+            return _is_blocked_probe_ip(ipaddress.IPv4Address(check_ip.packed[-4:]), block_private=block_private)
+        if check_ip.sixtofour is not None and _is_blocked_probe_ip(check_ip.sixtofour, block_private=block_private):
+            return True
+        if check_ip.teredo is not None and any(_is_blocked_probe_ip(t, block_private=block_private) for t in check_ip.teredo):
+            return True
+    return any((
+        check_ip.is_unspecified,
+        check_ip.is_loopback,
+        check_ip.is_multicast,
+        check_ip.is_link_local,
+        isinstance(check_ip, ipaddress.IPv4Address) and (check_ip in _IPV4_ZERO_NET or check_ip in _CGNAT_NET or check_ip == _BROADCAST_V4),
+        isinstance(check_ip, ipaddress.IPv6Address) and check_ip.packed == _BLOCKED_IMDS_V6.packed,
+        block_private and not check_ip.is_global,
+    ))
+
+
+def _resolve_safe_external_ip(fqdn: str) -> str | None:
+    try:
+        infos = socket.getaddrinfo(fqdn, None)
+    except OSError:
+        return None
+    if not infos:
+        return None
+    first_ip: str | None = None
+    for info in infos:
+        addr = str(info[4][0]).strip()
+        try:
+            ip_obj = ipaddress.ip_address(addr)
+        except ValueError:
+            return None
+        if _is_blocked_probe_ip(ip_obj, block_private=True):
+            return None
+        if first_ip is None:
+            first_ip = str(ip_obj)
+    return first_ip
+
+
+def _fqdn_resolves_to_blocked_ip(fqdn: str) -> bool:
+    return _resolve_safe_external_ip(fqdn) is None
+
+
+def _is_valid_external_fqdn(raw: str) -> str | None:
+    h = raw.strip()
+    if h.endswith("."):
+        h = h[:-1]
+    if not h or len(h) > 253 or h.startswith("-"):
+        return None
+    low = h.lower()
+    if low == "localhost" or low.endswith((".localhost", ".local", ".internal")):
+        return None
+    labels = h.split(".")
+    if len(labels) < 2:
+        return None
+    if not all(_DNS_LABEL_RE.fullmatch(lb) for lb in labels):
+        return None
+    if not _DNS_TLD_RE.fullmatch(labels[-1]):
+        return None
+    return h
 
 
 def _distinct_clean(rows: list[dict[str, Any]], col: str) -> list[str]:
@@ -313,68 +490,233 @@ def _strip_device(r: dict[str, Any], lod: str) -> dict[str, Any]:
     return out
 
 
-def _is_secret_setting(key: str, meta: dict[str, Any]) -> bool:
-    if _SECRET_KEY_RE.search(key):
+def _parse_nested_struct(raw: str) -> Any:
+    if len(raw) > 32768:
+        return None
+    try:
+        return json.loads(raw)
+    except Exception:
+        try:
+            return ast.literal_eval(raw)
+        except (TypeError, ValueError, SyntaxError, MemoryError, RecursionError):
+            return None
+
+
+def _dict_has_secret(node: dict[str, Any], depth: int) -> bool:
+    if depth > 4:
         return True
-    stype = str(meta.get("setType") or "").lower()
-    return "password" in stype or "sha256" in stype
+    if str(node.get("dataType") or "").lower() in ("password", "secret"):
+        return True
+    if str(node.get("elementType") or "").lower() in ("password", "secret"):
+        return True
+    fn_name = str(node.get("function") or "")
+    if fn_name.lower() in _EXPLICIT_SECRET_KEYS_LOWER or _SECRET_KEY_RE.search(fn_name):
+        return True
+    transformers = node.get("transformers") or []
+    if isinstance(transformers, str):
+        if "sha256" in transformers.lower():
+            return True
+    elif isinstance(transformers, dict):
+        if any("sha256" in str(k).lower() or "sha256" in str(v).lower() for k, v in transformers.items()):
+            return True
+    elif isinstance(transformers, (list, tuple, set, frozenset)) and any("sha256" in str(t).lower() for t in transformers):
+        return True
+    for field in ("type", "elementOptions", "popupForm", "elements"):
+        val = node.get(field)
+        if isinstance(val, str):
+            if field == "type" and val.lower() in ("password", "secret"):
+                return True
+            if val.strip().startswith(("{", "[", "(", '"', "'")):
+                val = _parse_nested_struct(val)
+                if not isinstance(val, (dict, list, tuple, set, frozenset)):
+                    return True
+        if isinstance(val, dict) and _dict_has_secret(val, depth + 1):
+            return True
+        if isinstance(val, (list, tuple, set, frozenset)) and _has_secret_element(list(val), depth + 1):
+            return True
+    return False
+
+
+def _has_secret_element(elements: Any, depth: int = 0) -> bool:
+    if depth > 4:
+        return bool(elements)
+    if not isinstance(elements, (list, tuple, set, frozenset)) or not elements:
+        return False
+    for el in elements:
+        if isinstance(el, str) and el.strip().startswith(("{", "[", "(", '"', "'")):
+            el = _parse_nested_struct(el)
+            if not isinstance(el, (dict, list, tuple, set, frozenset)):
+                return True
+        if isinstance(el, dict) and _dict_has_secret(el, depth):
+            return True
+        if isinstance(el, (list, tuple, set, frozenset)) and _has_secret_element(el, depth + 1):
+            return True
+    return False
+
+
+def _is_secret_setting(key: str, meta: dict[str, Any]) -> bool:
+    if key.lower() in _EXPLICIT_SECRET_KEYS_LOWER or _SECRET_KEY_RE.search(key):
+        return True
+    raw_type = meta.get("setType")
+    if isinstance(raw_type, str) and len(raw_type) > 32768:
+        return True
+    if isinstance(raw_type, (list, tuple, set, frozenset)):
+        return _has_secret_element(raw_type, 0)
+    st = _parse_set_type(meta)
+    if st:
+        return _dict_has_secret(st, 0)
+    if isinstance(raw_type, str) and raw_type.strip().startswith(("{", "[", "(", '"', "'")):
+        parsed = _parse_nested_struct(raw_type)
+        if isinstance(parsed, dict):
+            return _dict_has_secret(parsed, 0)
+        if isinstance(parsed, (list, tuple, set, frozenset)):
+            return _has_secret_element(parsed, 0)
+        return True
+    stype = str(raw_type or "").lower()
+    return "password" in stype or "secret" in stype or "sha256" in stype
 
 
 def _parse_set_type(meta: dict[str, Any]) -> dict[str, Any]:
-    raw_type = meta.get("setType") or ""
-    try:
-        return json.loads(raw_type) if isinstance(raw_type, str) and raw_type.strip().startswith("{") else {}
-    except Exception:
-        return {}
+    raw_type = meta.get("setType")
+    if isinstance(raw_type, dict):
+        return raw_type
+    if isinstance(raw_type, str) and len(raw_type) <= 32768 and raw_type.strip().startswith("{"):
+        try:
+            parsed = json.loads(raw_type)
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            try:
+                parsed = ast.literal_eval(raw_type)
+                return parsed if isinstance(parsed, dict) else {}
+            except (TypeError, ValueError, SyntaxError, MemoryError, RecursionError):
+                return {}
+    return {}
 
 
 def _is_readonly_setting(meta: dict[str, Any]) -> bool:
     st = _parse_set_type(meta)
     if not st:
         raw = str(meta.get("setType") or "")
-        has_ro = bool(re.search(r'"readonly"\s*:\s*(?:"true"|true)', raw, re.IGNORECASE))
-        has_ed = bool(re.search(r'"editable"\s*:\s*(?:"true"|true)', raw, re.IGNORECASE))
+        has_ro = bool(re.search(r"""['"]readonly['"]\s*:\s*(?:['"]true['"]|true\b)""", raw, re.IGNORECASE))
+        has_ed = bool(re.search(r"""['"]editable['"]\s*:\s*(?:['"]true['"]|true\b)""", raw, re.IGNORECASE))
         return has_ro and not has_ed
     if str(st.get("readonly", "")).lower() == "true" and str(st.get("editable", "")).lower() != "true":
         return True
     elements = st.get("elements")
     if isinstance(elements, list) and elements:
         input_elems = [el for el in elements if isinstance(el, dict) and el.get("elementHasInputValue") == 1]
-        active_el = input_elems[0] if input_elems else (elements[-1] if isinstance(elements[-1], dict) else {})
-        opts = active_el.get("elementOptions") or []
-        opt_list = opts if isinstance(opts, list) else [opts]
-        has_ro = any(isinstance(o, dict) and str(o.get("readonly", "")).lower() == "true" for o in opt_list)
-        has_ed = any(isinstance(o, dict) and str(o.get("editable", "")).lower() == "true" for o in opt_list)
-        return has_ro and not has_ed
+        inspected = input_elems if input_elems else [el for el in elements if isinstance(el, dict)]
+        for el in inspected:
+            opts = el.get("elementOptions") or []
+            opt_list = opts if isinstance(opts, list) else [opts]
+            has_ro = any(isinstance(o, dict) and str(o.get("readonly", "")).lower() == "true" for o in opt_list)
+            has_ed = any(isinstance(o, dict) and str(o.get("editable", "")).lower() == "true" for o in opt_list)
+            if has_ro and not has_ed:
+                return True
     return False
 
 
-def _format_setting_literal(key: str, val: Any, meta: dict[str, Any]) -> tuple[str | None, str | None]:
-    dtype = str(_parse_set_type(meta).get("dataType") or "").lower()
+def _parse_set_options(meta: dict[str, Any]) -> list[Any]:
+    raw_opts = meta.get("setOptions")
+    if isinstance(raw_opts, list):
+        return raw_opts
+    if isinstance(raw_opts, str) and len(raw_opts) <= 32768 and raw_opts.strip().startswith("["):
+        try:
+            parsed = json.loads(raw_opts)
+            return parsed if isinstance(parsed, list) else []
+        except Exception:
+            try:
+                parsed = ast.literal_eval(raw_opts)
+                return parsed if isinstance(parsed, list) else []
+            except (TypeError, ValueError, SyntaxError, MemoryError, RecursionError):
+                return []
+    return []
+
+
+def _should_enforce_options(meta: dict[str, Any], opts: list[Any]) -> bool:
+    if not opts or opts == ["{value}"]:
+        return False
+    if not all(isinstance(x, (str, int, float, bool)) and not isinstance(x, dict) for x in opts):
+        return False
+    if any(isinstance(x, str) and "{" in x and "}" in x for x in opts):
+        return False
+    st = _parse_set_type(meta)
+    elements = st.get("elements")
+    if isinstance(elements, list):
+        for el in elements:
+            if not isinstance(el, dict):
+                continue
+            el_opts = el.get("elementOptions") or []
+            opt_list = el_opts if isinstance(el_opts, list) else [el_opts]
+            if any(isinstance(o, dict) and str(o.get("editable", "")).lower() == "true" for o in opt_list):
+                return False
+    return True
+
+
+def _is_textarea_setting(st: dict[str, Any]) -> bool:
+    elements = st.get("elements")
+    if isinstance(elements, list):
+        for el in elements:
+            if isinstance(el, dict) and str(el.get("elementType") or "").lower() == "textarea":
+                return True
+    return False
+
+
+def _format_setting_literal(key: str, val: Any, meta: dict[str, Any]) -> tuple[str | None, str | None, list[Any] | None]:
+    st = _parse_set_type(meta)
+    dtype = str(st.get("dataType") or "").lower()
     if not dtype:
         cur = meta.get("setValue")
         dtype = (
             "boolean" if isinstance(cur, bool) else "integer" if isinstance(cur, int)
             else "number" if isinstance(cur, float) else "array" if isinstance(cur, list) else "string"
         )
+    opts = _parse_set_options(meta)
+    enforce_opts = _should_enforce_options(meta, opts)
+    allow_nl = _is_textarea_setting(st)
     if dtype in ("integer", "int"):
-        return (repr(val), None) if isinstance(val, int) and not isinstance(val, bool) else (None, f"Setting '{key}' requires an integer.")
+        if not (isinstance(val, int) and not isinstance(val, bool)):
+            return None, f"Setting '{key}' requires an integer.", None
+        if enforce_opts and val not in opts and str(val) not in opts:
+            return None, f"Setting '{key}' must be one of the allowed options.", opts
+        return repr(val), None, None
     if dtype in ("number", "float"):
-        ok_num = isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val))
-        return (repr(val), None) if ok_num else (None, f"Setting '{key}' requires a finite number.")
+        try:
+            ok_num = isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val))
+        except OverflowError:
+            ok_num = False
+        if not ok_num:
+            return None, f"Setting '{key}' requires a finite number.", None
+        if enforce_opts and val not in opts and str(val) not in opts:
+            return None, f"Setting '{key}' must be one of the allowed options.", opts
+        return repr(val), None, None
     if dtype in ("boolean", "bool"):
         if isinstance(val, bool):
-            return repr(val), None
-        if isinstance(val, int) and val in (0, 1):
-            return repr(bool(val)), None
-        return None, f"Setting '{key}' requires a boolean."
+            bval = val
+        elif isinstance(val, int) and val in (0, 1):
+            bval = bool(val)
+        else:
+            return None, f"Setting '{key}' requires a boolean.", None
+        if enforce_opts and bval not in opts:
+            return None, f"Setting '{key}' must be one of the allowed options.", opts
+        return repr(bval), None, None
     if dtype in ("array", "list"):
         if not isinstance(val, list) or not all(isinstance(x, (str, int, float, bool)) for x in val):
-            return None, f"Setting '{key}' requires a list of scalar values."
-        return repr([x.replace("'", "{s-quote}") if isinstance(x, str) else x for x in val]), None
-    if not isinstance(val, str) or "\x00" in val:
-        return None, f"Setting '{key}' requires a valid string without NUL bytes."
-    return repr(val.replace("'", "{s-quote}")), None
+            return None, f"Setting '{key}' requires a list of scalar values.", None
+        for x in val:
+            if isinstance(x, float) and not math.isfinite(x):
+                return None, f"Setting '{key}' contains a non-finite float value.", None
+            if isinstance(x, str):
+                if "\x00" in x or "\r" in x or (not allow_nl and "\n" in x) or "{s-quote}" in x:
+                    return None, f"Setting '{key}' contains forbidden control characters or '{{s-quote}}' literal.", None
+            if enforce_opts and x not in opts and str(x) not in opts:
+                return None, f"Setting '{key}' contains an invalid option.", opts
+        return repr([x.replace("'", "{s-quote}") if isinstance(x, str) else x for x in val]), None, None
+    if not isinstance(val, str) or "\x00" in val or "\r" in val or (not allow_nl and "\n" in val) or "{s-quote}" in val:
+        return None, f"Setting '{key}' requires a valid string without NUL, CR/LF, or '{{s-quote}}' literals.", None
+    if enforce_opts and val not in opts:
+        return None, f"Setting '{key}' must be one of the allowed options.", opts
+    return repr(val.replace("'", "{s-quote}")), None, None
 
 
 def _verify_conf_ast(text: str) -> bool:
@@ -390,6 +732,92 @@ def _verify_conf_ast(text: str) -> bool:
         except Exception:
             return False
     return True
+
+
+def _write_file_atomic_mode(path: str, content: str, mode: int) -> None:
+    if os.path.islink(path):
+        raise OSError(f"Refusing to overwrite symlink: {path}")
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    nonblock = getattr(os, "O_NONBLOCK", 0)
+    cloexec = getattr(os, "O_CLOEXEC", 0)
+    stage_path = f"{path}.{os.getpid()}.{secrets.token_hex(6)}.stage"
+    fd = os.open(stage_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow | nonblock | cloexec, mode)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"Staging path is not a regular file: {stage_path}")
+        os.fchmod(fd, mode)
+        file_obj = os.fdopen(fd, "w", encoding="utf-8")
+        fd = -1
+        with file_obj as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(stage_path, path)
+    except Exception:
+        if fd >= 0:
+            os.close(fd)
+        try:
+            os.unlink(stage_path)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def _sanitize_probe_payload(val: Any, depth: int = 0) -> Any:
+    if depth > 6:
+        return "<redacted>"
+    if isinstance(val, str):
+        return "\n".join(redact_secrets(strip_ansi(ln)) for ln in val.splitlines()[:200])
+    if isinstance(val, list):
+        return [_sanitize_probe_payload(x, depth + 1) for x in val[:200]]
+    if isinstance(val, dict):
+        return {
+            (redact_secrets(strip_ansi(k)) if isinstance(k, str) else k): _sanitize_probe_payload(v, depth + 1)
+            for k, v in list(val.items())[:200]
+        }
+    return val
+
+
+def _contains_bytes(obj: Any, depth: int = 0) -> bool:
+    if depth > 6:
+        return True
+    if isinstance(obj, (bytes, bytearray, memoryview)):
+        return True
+    if isinstance(obj, (list, tuple, set, frozenset)):
+        return any(_contains_bytes(x, depth + 1) for x in obj)
+    return False
+
+
+def _redact_setting_value(raw_v: Any, depth: int = 0) -> Any:
+    if depth > 6:
+        return "<redacted>"
+    if isinstance(raw_v, (bytes, bytearray, memoryview)):
+        return "<redacted>"
+    if isinstance(raw_v, complex):
+        return str(raw_v)
+    if isinstance(raw_v, str):
+        stripped = raw_v.strip()
+        if stripped.startswith(("{", "[", "(", '"', "'")):
+            parsed = _parse_nested_struct(raw_v)
+            if isinstance(parsed, str):
+                return _redact_setting_value(parsed, depth + 1)
+            if not isinstance(parsed, (dict, list, tuple, set, frozenset)):
+                return "<redacted>"
+            return json.dumps(_redact_setting_value(parsed, depth + 1), separators=(",", ":"), default=str)
+        return redact_secrets(raw_v)
+    if isinstance(raw_v, (list, tuple, set, frozenset)):
+        return [_redact_setting_value(x, depth + 1) for x in raw_v]
+    if isinstance(raw_v, dict):
+        out: dict[str, Any] = {}
+        for k, v in raw_v.items():
+            if _contains_bytes(k):
+                out["<redacted>"] = "<redacted>"
+                continue
+            k_str = str(k)
+            is_sec_k = k_str.lower() in _EXPLICIT_SECRET_KEYS_LOWER or bool(_SECRET_KEY_RE.search(k_str))
+            out[redact_secrets(k_str)] = "<redacted>" if is_sec_k else _redact_setting_value(v, depth + 1)
+        return out
+    return raw_v
 
 
 def _unwrap_named_totals(nt: Any) -> Any:
@@ -437,7 +865,7 @@ class McpSurfaceAdapter:
 
     def _handle_network_overview(self, _args: dict[str, Any], _session: str) -> dict[str, Any]:
         repo = DeviceInstance()
-        all_devs = repo.getAll() or []
+        all_devs = _get_all_view_devices(repo)
         return _reply({
             "totals": _unwrap_named_totals(repo.getNamedTotals()),
             "events_7d": _unwrap_events_totals(EventInstance().getEventsTotals("7 days")),
@@ -505,7 +933,7 @@ class McpSurfaceAdapter:
                 "recent_events": ev_rows,
             })
 
-        all_rows = repo.getAll() or []
+        all_rows = _get_all_view_devices(repo)
         query = str(args.get("query") or "")
         if query.strip().lower() == "help":
             return _reply({
@@ -515,7 +943,7 @@ class McpSurfaceAdapter:
         status = str(args.get("status") or "all").lower()
         if status not in _VALID_STATUSES:
             return _err("invalid_status", f"Unknown status '{status}'.", valid_choices=sorted(_VALID_STATUSES))
-        rows = all_rows if status == "all" else (repo.getByStatus(status) or [])
+        rows = repo.getByStatus(status) or []
         for field, col in (("group", "devGroup"), ("location", "devLocation")):
             if val := str(args.get(field) or "").strip():
                 existing = _distinct_clean(all_rows, col)
@@ -536,20 +964,26 @@ class McpSurfaceAdapter:
     def _handle_manage_device(self, args: dict[str, Any], _session: str) -> dict[str, Any]:
         if dis := _any_disabled("update_device", "update_device_column", "set_device_alias"):
             return _err("tool_disabled", f"Legacy operation '{dis}' is disabled.")
-        for forbidden in ("devIcon", "devCustomProps"):
-            if forbidden in args or forbidden in (args.get("lock_fields") or []) or forbidden in (args.get("unlock_fields") or []):
+        unlock_raw = args.get("unlock_fields")
+        lock_raw = args.get("lock_fields")
+        if unlock_raw is not None and not isinstance(unlock_raw, list):
+            return _err("invalid_lock_field", "unlock_fields must be a list.", valid_choices=_LOCKABLE_CHOICES)
+        if lock_raw is not None and not isinstance(lock_raw, list):
+            return _err("invalid_lock_field", "lock_fields must be a list.", valid_choices=_LOCKABLE_CHOICES)
+        for forbidden in _FORBIDDEN_LOCK_FIELDS:
+            if forbidden in args or forbidden in (lock_raw or []) or forbidden in (unlock_raw or []):
                 return _err("forbidden_field", f"'{forbidden}' cannot be modified via MCP.")
         unlock_norm: list[str] = []
-        for fld in (args.get("unlock_fields") or []):
+        for fld in (unlock_raw or []):
             col = _DEVICE_COL_MAP.get(fld, fld) if isinstance(fld, str) else ""
-            if col not in FIELD_SOURCE_MAP:
-                return _err("invalid_lock_field", f"Field '{fld}' is not lockable.")
+            if col not in FIELD_SOURCE_MAP or col == "devMac" or col in _FORBIDDEN_LOCK_FIELDS:
+                return _err("invalid_lock_field", f"Field '{fld}' is not lockable.", valid_choices=_LOCKABLE_CHOICES)
             unlock_norm.append(col)
         lock_norm: list[str] = []
-        for fld in (args.get("lock_fields") or []):
+        for fld in (lock_raw or []):
             col = _DEVICE_COL_MAP.get(fld, fld) if isinstance(fld, str) else ""
-            if col not in FIELD_SOURCE_MAP:
-                return _err("invalid_lock_field", f"Field '{fld}' is not lockable.")
+            if col not in FIELD_SOURCE_MAP or col == "devMac" or col in _FORBIDDEN_LOCK_FIELDS:
+                return _err("invalid_lock_field", f"Field '{fld}' is not lockable.", valid_choices=_LOCKABLE_CHOICES)
             lock_norm.append(col)
         if unlock_norm and _is_disabled("unlock_device_fields"):
             return _err("tool_disabled", "Legacy operation 'unlock_device_fields' is disabled.")
@@ -594,10 +1028,29 @@ class McpSurfaceAdapter:
                 else:
                     pres = resolve_device(pstr, device_repo=repo, allow_latest=False)
                     if not pres.get("ok"):
-                        return _err("invalid_parent", f"Parent '{pstr}' could not be resolved.")
+                        return _err("invalid_parent", pres.get("message") or f"Parent '{pstr}' could not be resolved.", candidates=pres.get("candidates"))
                     val = pres["device"].get("devMac", "")
                     if val.lower() == mac.lower():
                         return _err("invalid_parent", "Device cannot be its own parent.")
+                    parent_map = {
+                        str(r.get("devMac") or "").strip().lower(): str(r.get("devParentMAC") or "").strip().lower()
+                        for r in _get_all_view_devices(repo)
+                        if isinstance(r, dict) and r.get("devMac")
+                    }
+                    visited = {mac.lower()}
+                    cur = val.lower()
+                    for _ in range(32):
+                        if not cur or cur in _SENTINELS or cur in ("internet", "null"):
+                            break
+                        if cur in visited:
+                            return _err("invalid_parent", f"Setting parent '{val}' would create a topology cycle.")
+                        if cur not in parent_map:
+                            break
+                        visited.add(cur)
+                        cur = parent_map[cur]
+                    else:
+                        if cur and cur not in _SENTINELS and cur not in ("internet", "null"):
+                            return _err("invalid_parent", "Parent chain exceeds maximum topology depth (32).")
             elif col in _BOOL_INT_COLS:
                 val = 1 if bool(val) else 0
             elif col in _TEXT_COLS:
@@ -664,19 +1117,36 @@ class McpSurfaceAdapter:
                 return _err("invalid_target", f"target is required for '{action}'.")
             try:
                 ip_obj = ipaddress.ip_address(target)
-                if ip_obj.is_unspecified:
-                    return _err("invalid_target", "Unspecified IP address is not allowed.")
+                if _is_blocked_probe_ip(ip_obj):
+                    return _err("invalid_target", "Unspecified, multicast, or link-local metadata IP address is not allowed.")
                 ip_str = str(ip_obj)
             except ValueError:
                 res = resolve_device(target, device_repo=DeviceInstance(), allow_latest=False)
                 if not res.get("ok"):
-                    return _err(res.get("error", "device_not_found"), res.get("message", "Device not found."))
+                    if res.get("error") == "device_not_found" and action in ("nslookup", "traceroute"):
+                        fqdn = _is_valid_external_fqdn(target)
+                        if fqdn is not None:
+                            if action == "nslookup":
+                                cmd = ["nslookup", fqdn]
+                                timeout_s = 15
+                            else:
+                                safe_ip = _resolve_safe_external_ip(fqdn)
+                                if safe_ip is None:
+                                    return _err("invalid_target", f"Target '{fqdn}' resolves to a blocked IP address.")
+                                cmd = ["traceroute", "-w", "2", "-q", "1", "--", safe_ip]
+                                timeout_s = 25
+                            try:
+                                proc = subprocess.run(cmd, capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL, timeout=timeout_s)
+                                return _reply({"success": True, "output": [redact_secrets(strip_ansi(ln)) for ln in proc.stdout.splitlines()[:200] if ln.strip()]})
+                            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError) as exc:
+                                return _err("probe_failed", f"{action} failed for '{fqdn}': {exc}")
+                    return _err(res.get("error", "invalid_target"), res.get("message", "Unable to resolve target."), candidates=res.get("candidates"))
                 dev = res["device"]
                 ip_str = ""
                 for cand in (dev.get("devLastIP"), dev.get("devPrimaryIPv4"), dev.get("devPrimaryIPv6")):
                     try:
                         ip_obj = ipaddress.ip_address(str(cand or "").strip())
-                        if not ip_obj.is_unspecified:
+                        if not _is_blocked_probe_ip(ip_obj):
                             ip_str = str(ip_obj)
                             break
                     except ValueError:
@@ -687,13 +1157,17 @@ class McpSurfaceAdapter:
                 mode = str(args.get("mode") or "fast")
                 if mode not in _PROBE_MODES:
                     return _err("invalid_mode", f"Invalid nmap mode '{mode}'.", valid_choices=sorted(_PROBE_MODES))
-                return _reply_endpoint(*_call_endpoint(nmap_scan, ip_str, mode))
-            return _reply_endpoint(*_call_endpoint(traceroute if action == "traceroute" else nslookup, ip_str))
+                payload, code = _call_endpoint(nmap_scan, ip_str, mode)
+                return _reply_endpoint(_sanitize_probe_payload(payload), code)
+            payload, code = _call_endpoint(traceroute if action == "traceroute" else nslookup, ip_str)
+            return _reply_endpoint(_sanitize_probe_payload(payload), code)
 
         if action == "internet_info":
-            return _reply_endpoint(*_call_endpoint(internet_info))
+            payload, code = _call_endpoint(internet_info)
+            return _reply_endpoint(_sanitize_probe_payload(payload), code)
         if action == "interfaces":
-            return _reply_endpoint(*_call_endpoint(network_interfaces))
+            payload, code = _call_endpoint(network_interfaces)
+            return _reply_endpoint(_sanitize_probe_payload(payload), code)
         if action == "trigger_plugin":
             plugin = str(args.get("plugin") or "").strip()
             loaded = _live_setting("LOADED_PLUGINS") or []
@@ -769,13 +1243,12 @@ class McpSurfaceAdapter:
         if scope == "mark_read":
             guid = args.get("mark_read_guid")
             return _reply(mark_notification_as_read(guid) if guid else mark_all_notifications_read())
-        path, jerr = _jail_log_path(str(args.get("log_name") or "app.log"))
+        log_name = str(args.get("log_name") or "app.log")
+        f, jerr = _open_jailed_log(log_name)
         if jerr:
             return jerr
-        if not os.path.isfile(path):  # type: ignore[arg-type]
-            return _err("log_not_found", f"Log '{os.path.basename(path)}' does not exist.")  # type: ignore[arg-type]
-        with open(path, "r", encoding="utf-8", errors="replace") as f:  # type: ignore[arg-type]
-            return _reply({"log": os.path.basename(path), "lines": [redact_secrets(ln.rstrip("\n")) for ln in deque(f, maxlen=limit)]})  # type: ignore[arg-type]
+        with f:
+            return _reply({"log": log_name, "lines": [redact_secrets(strip_ansi(ln.rstrip("\r\n"))) for ln in deque(f, maxlen=limit)]})
 
     def _handle_manage_settings(self, args: dict[str, Any], _session: str) -> dict[str, Any]:
         action = str(args.get("action") or "search")
@@ -793,11 +1266,14 @@ class McpSurfaceAdapter:
                     g = str(r.get("setGroup") or "General")
                     groups[g] = groups.get(g, 0) + 1
                 return _reply({"groups": groups, "total": len(by_key)})
-            matches = [
-                {"key": k, "group": r.get("setGroup", ""), "value": "<redacted>" if _is_secret_setting(k, r) else r.get("setValue")}
-                for k, r in by_key.items()
-                if any(q in str(r.get(f) or "").lower() for f in ("setKey", "setName", "setGroup", "setDescription"))
-            ]
+            matches = []
+            for k, r in by_key.items():
+                if any(q in str(r.get(f) or "").lower() for f in ("setKey", "setName", "setGroup", "setDescription")):
+                    if _is_secret_setting(k, r):
+                        val_out: Any = "<redacted>"
+                    else:
+                        val_out = _redact_setting_value(r.get("setValue"))
+                    matches.append({"key": k, "group": r.get("setGroup", ""), "value": val_out})
             return _reply({"count": len(matches), "items": matches[:50]})
 
         if action == "get":
@@ -809,9 +1285,11 @@ class McpSurfaceAdapter:
                 if k not in by_key:
                     return _err("unknown_setting", f"Unknown setting '{k}'.")
                 r = by_key[k]
+                is_sec = _is_secret_setting(k, r)
+                val_out = "<redacted>" if is_sec else _redact_setting_value(r.get("setValue"))
                 out[k] = {
-                    "value": "<redacted>" if _is_secret_setting(k, r) else r.get("setValue"),
-                    "type": r.get("setType"),
+                    "value": val_out,
+                    "type": "<redacted>" if is_sec else r.get("setType"),
                     "overridden_by_env": int(r.get("setOverriddenByEnv") or 0) == 1,
                 }
             return _reply({"settings": out})
@@ -821,29 +1299,71 @@ class McpSurfaceAdapter:
             return _err("invalid_updates", "updates must be a non-empty object.")
         formatted: dict[str, str] = {}
         for k, v in updates.items():
+            if not isinstance(k, str) or not _SETTING_KEY_RE.fullmatch(k):
+                return _err("invalid_setting_key", f"Setting key '{k}' is not a valid identifier.")
             if k not in by_key:
                 return _err("unknown_setting", f"Unknown setting '{k}'.")
             meta = by_key[k]
             is_ro = _is_readonly_setting(meta)
-            if k in _IMMUTABLE_KEYS or k.startswith(_IMMUTABLE_PREFIXES) or _is_secret_setting(k, meta) or is_ro:
+            kl = k.lower()
+            if kl in _IMMUTABLE_KEYS_LOWER or kl.startswith(_IMMUTABLE_PREFIXES_LOWER) or _IMMUTABLE_TOKEN_RE.search(k) or _is_secret_setting(k, meta) or is_ro:
                 return _err("immutable_setting", f"Setting '{k}' is immutable, readonly, or secret-protected.")
             if int(meta.get("setOverriddenByEnv") or 0) == 1:
                 return _err("env_overridden", f"Setting '{k}' is overridden by environment.")
-            lit, verr = _format_setting_literal(k, v, meta)
+            raw_opts = meta.get("setOptions")
+            if raw_opts is not None and raw_opts != "" and raw_opts != "{value}" and not isinstance(raw_opts, list):
+                if not isinstance(raw_opts, str) or not isinstance(_parse_nested_struct(raw_opts), list):
+                    return _err("immutable_setting", f"Setting '{k}' options metadata is malformed or exceeds safe inspection bound.")
+            lit, verr, valid_choices = _format_setting_literal(k, v, meta)
             if verr:
-                return _err("invalid_setting_value", verr)
+                return _err("invalid_setting_value", verr, valid_choices=valid_choices)
             formatted[k] = lit  # type: ignore[assignment]
 
         conf_path = _conf_path()
         os.makedirs(os.path.dirname(conf_path), exist_ok=True)
-        with open(conf_path + ".lock", "w", encoding="utf-8") as lf:
+        lock_flags = os.O_WRONLY | os.O_CREAT
+        lock_flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
+        lock_fd = -1
+        try:
+            lock_fd = os.open(conf_path + ".lock", lock_flags, 0o600)
+            if not stat.S_ISREG(os.fstat(lock_fd).st_mode):
+                raise OSError("Lock path is not a regular file.")
+            os.fchmod(lock_fd, 0o600)
+            lock_obj = os.fdopen(lock_fd, "w", encoding="utf-8")
+            lock_fd = -1
+        except OSError:
+            if lock_fd >= 0:
+                os.close(lock_fd)
+            return _err("invalid_config", "Refusing to lock symlinked, non-regular, or unreadable app.conf.lock.")
+        with lock_obj as lf:
             fcntl.flock(lf, fcntl.LOCK_EX)
             try:
-                if os.path.exists(conf_path):
-                    with open(conf_path, "r", encoding="utf-8") as cf:
-                        existing_text = cf.read()
-                else:
-                    existing_text = ""
+                orig_mode = 0o600
+                existing_text = ""
+                c_had_file = False
+                try:
+                    c_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+                    c_fd = os.open(conf_path, c_flags)
+                except FileNotFoundError:
+                    c_fd = -1
+                except OSError:
+                    return _err("invalid_config", "Refusing to read or replace symlinked or unreadable app.conf.")
+                if c_fd >= 0:
+                    c_had_file = True
+                    try:
+                        c_st = os.fstat(c_fd)
+                        if not stat.S_ISREG(c_st.st_mode):
+                            os.close(c_fd)
+                            return _err("invalid_config", "app.conf is not a regular file.")
+                        orig_mode = stat.S_IMODE(c_st.st_mode)
+                        c_obj = os.fdopen(c_fd, "r", encoding="utf-8")
+                        c_fd = -1
+                        with c_obj as cf:
+                            existing_text = cf.read()
+                    except Exception:
+                        if c_fd >= 0:
+                            os.close(c_fd)
+                        raise
                 lines = existing_text.splitlines(keepends=True)
                 spans: dict[str, tuple[int, int]] = {}
                 if existing_text.strip():
@@ -873,15 +1393,9 @@ class McpSurfaceAdapter:
                 candidate = "".join(new_lines)
                 if not _verify_conf_ast(candidate):
                     return _err("ast_verification_failed", "Generated app.conf failed AST pure-literal verification.")
-                if os.path.exists(conf_path):
-                    with open(conf_path + ".bak", "w", encoding="utf-8") as bf:
-                        bf.write(existing_text)
-                tmp_conf = conf_path + ".tmp"
-                with open(tmp_conf, "w", encoding="utf-8") as tf:
-                    tf.write(candidate)
-                    tf.flush()
-                    os.fsync(tf.fileno())
-                os.replace(tmp_conf, conf_path)
+                if c_had_file:
+                    _write_file_atomic_mode(conf_path + ".bak", existing_text, orig_mode)
+                _write_file_atomic_mode(conf_path, candidate, orig_mode)
             finally:
                 fcntl.flock(lf, fcntl.LOCK_UN)
         try:
@@ -909,57 +1423,67 @@ class McpSurfaceAdapter:
         if dis := _any_disabled(*legacy_ops[op]):
             return _err("tool_disabled", f"Legacy operation '{dis}' is disabled.")
 
-        repo = DeviceInstance()
-        if op in ("delete_device", "delete_device_events", "reset_device_props"):
-            target = str(args.get("target") or "").strip()
-            if not target:
-                return _err("invalid_target", f"target is required for '{op}'.")
-            res = resolve_device(target, device_repo=repo, allow_latest=False)
-            if not res.get("ok"):
-                return _err(res.get("error", "device_not_found"), res.get("message", "Device not found."))
-            target_key = res["device"].get("devMac", "")
-        elif op == "delete_old_events":
-            days = args.get("older_than_days", 30)
-            if isinstance(days, bool) or not isinstance(days, int) or days < 1:
-                return _err("invalid_days", "older_than_days must be an integer >= 1.")
-            target_key = f"days:{days}"
-        elif op == "clean_log":
-            target = str(args.get("target") or "").strip()
-            _, jerr = _jail_log_path(target)
+        if stage == "confirm":
+            c_phrase = str(args.get("confirm_phrase") or "")
+            prefix = f"PURGE {op} "
+            cand_target = c_phrase[len(prefix):] if c_phrase.startswith(prefix) else ""
+            chk = PURGE_STORE.consume(
+                str(args.get("request_id") or ""), c_phrase, op, cand_target, session_key
+            )
+            if not chk.get("ok"):
+                return _err(chk.get("error", "confirm_failed"), chk.get("message", "Confirmation failed."))
+            verified_target = chk["entry"]["target_key"]
+            repo = DeviceInstance()
+        else:
+            repo = DeviceInstance()
+            if op in ("delete_device", "delete_device_events", "reset_device_props"):
+                target = str(args.get("target") or "").strip()
+                if not target:
+                    return _err("invalid_target", f"target is required for '{op}'.")
+                res = resolve_device(target, device_repo=repo, allow_latest=False)
+                if not res.get("ok"):
+                    return _err(res.get("error", "device_not_found"), res.get("message", "Device not found."))
+                target_key = res["device"].get("devMac", "")
+            elif op == "delete_old_events":
+                days = args.get("older_than_days", 30)
+                if isinstance(days, bool) or not isinstance(days, int) or days < 1:
+                    return _err("invalid_days", "older_than_days must be an integer >= 1.")
+                target_key = f"days:{days}"
+            elif op == "clean_log":
+                target = str(args.get("target") or "").strip()
+                _, jerr = _jail_log_path(target)
+                if jerr:
+                    return jerr
+                if target not in _CLEANABLE_LOGS:
+                    return _err("invalid_log", f"Log '{target}' cannot be cleaned.", allowed_logs=sorted(_CLEANABLE_LOGS))
+                target_key = f"log:{target}"
+            else:
+                target_key = "all"
+            return _reply(PURGE_STORE.issue(op, target_key, session_key, summary=f"{op} on {target_key}"))
+        if op == "clean_log":
+            log_target = verified_target.split(":", 1)[1]
+            _, jerr = _jail_log_path(log_target)
             if jerr:
                 return jerr
-            if target not in _CLEANABLE_LOGS:
-                return _err("invalid_log", f"Log '{target}' cannot be cleaned.", allowed_logs=sorted(_CLEANABLE_LOGS))
-            target_key = f"log:{target}"
-        else:
-            target_key = "all"
-
-        if stage == "request":
-            return _reply(PURGE_STORE.issue(op, target_key, session_key, summary=f"{op} on {target_key}"))
-
-        chk = PURGE_STORE.consume(str(args.get("request_id") or ""), str(args.get("confirm_phrase") or ""), op, target_key, session_key)
-        if not chk.get("ok"):
-            return _err(chk.get("error", "confirm_failed"), chk.get("message", "Confirmation failed."))
-        if op == "clean_log":
-            cres, ccode = _call_endpoint(clean_log, target_key.split(":", 1)[1])
+            cres, ccode = _call_endpoint(clean_log, log_target)
             if ccode >= 400 or (isinstance(cres, dict) and cres.get("success") is False):
                 return _reply_endpoint(cres, ccode, "purge_failed")
-            return _reply({"ok": True, "result": cres})
+            return _reply({"ok": True, "target": verified_target, "result": cres})
         if op == "delete_device":
-            mres = repo.deleteDeviceByMAC(target_key)
+            mres = repo.deleteDeviceByMAC(verified_target)
         elif op == "delete_unknown_devices":
             mres = repo.deleteUnknownDevices()
         elif op == "delete_empty_macs":
             mres = repo.deleteAllWithEmptyMacs()
         elif op == "delete_device_events":
-            mres = repo.deleteDeviceEvents(target_key)
+            mres = repo.deleteDeviceEvents(verified_target)
         elif op == "delete_old_events":
-            mres = EventInstance().deleteEventsOlderThan(int(target_key.split(":", 1)[1]))
+            mres = EventInstance().deleteEventsOlderThan(int(verified_target.split(":", 1)[1]))
         else:
-            mres = repo.resetDeviceProps(target_key)
+            mres = repo.resetDeviceProps(verified_target)
         if isinstance(mres, dict) and mres.get("success") is False:
             return _err("purge_failed", str(mres.get("error") or f"Operation '{op}' failed."))
-        return _reply({"ok": True, "result": mres})
+        return _reply({"ok": True, "target": verified_target, "result": mres})
 
 
 MCP_ADAPTER = McpSurfaceAdapter()

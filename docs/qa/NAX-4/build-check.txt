@@ -1,0 +1,49 @@
+== versions ==
+system_python: /usr/bin/python3 (Python 3.14.4)
+pytest_python: /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 (Python 3.12.7)
+flake8_version: 7.4.1 (mccabe: 0.7.0, pycodestyle: 2.15.0, pyflakes: 4.0.3) CPython 3.14.4 on Linux 
+== py_compile ==
+$ /usr/bin/python3 -m py_compile server/api_server/mcp_adapter.py test/api_endpoints/test_mcp_adapter.py
+PY_COMPILE_EXIT=0
+== flake8 ==
+$ PYTHONPATH="/home/adamoutler/.cache/uv/archive-v0/RMjI08xkD8PPjomrG1Kd3/lib/python3.14/site-packages" /usr/bin/python3 -m flake8 --select=E9,F63,F7,F82,W503,W504 server/api_server/mcp_adapter.py test/api_endpoints/test_mcp_adapter.py
+FLAKE8_EXIT=0
+== check_dependency_mirroring ==
+$ /usr/bin/python3 scripts/check_dependency_mirroring.py origin/main
+No dependency-mirroring gap detected.
+DEP_MIRROR_EXIT=0
+== wire_schema_bytes ==
+$ NETALERTX_DATA="/tmp/tmp.QM5rRLaskk/data" NETALERTX_TMP="/tmp/tmp.QM5rRLaskk/tmp" NETALERTX_LOG="/tmp/tmp.QM5rRLaskk/tmp/log" PYTHONPATH="/home/adamoutler/MeatloafBot/NetAlertX-mcp-adapter/server:/home/adamoutler/MeatloafBot/NetAlertX-mcp-adapter/server/plugins" /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 -c 'import json; from api_server.mcp_adapter import MCP_ADAPTER; tools = MCP_ADAPTER.list_tools(); lb = len(json.dumps(tools, separators=(",", ":")).encode("utf-8")); eb = len(json.dumps({"jsonrpc":"2.0","id":1,"result":{"tools":tools}}, separators=(",", ":")).encode("utf-8")); print(f"TOOL_COUNT: {len(tools)}"); print(f"WIRE_LIST_BYTES: {lb}"); print(f"WIRE_ENVELOPE_BYTES: {eb}"); assert eb < 6000'
+13:42:07 [Settings] INFO - setting_missing - LOG_LEVEL not in /tmp/tmp.QM5rRLaskk/tmp/api/table_settings.json
+13:42:07 [Settings] INFO - setting_missing - LOG_LEVEL not in /tmp/tmp.QM5rRLaskk/tmp/api/table_settings.json
+13:42:07 [Settings] INFO - setting_missing - LOG_LEVEL not in /tmp/tmp.QM5rRLaskk/tmp/api/table_settings.json
+[plugin_helper] reading config file
+13:42:07 [Settings] INFO - setting_missing - LOG_LEVEL not in /tmp/tmp.QM5rRLaskk/tmp/api/table_settings.json
+[plugin_helper] reading config file
+13:42:07 [Settings] INFO - setting_missing - MCP_DISABLED_TOOLS not in /tmp/tmp.QM5rRLaskk/tmp/api/table_settings.json
+13:42:07 [Settings] INFO - setting_missing - MCP_DISABLED_TOOLS not in /tmp/tmp.QM5rRLaskk/tmp/api/table_settings.json
+13:42:07 [Settings] INFO - setting_missing - MCP_DISABLED_TOOLS not in /tmp/tmp.QM5rRLaskk/tmp/api/table_settings.json
+13:42:07 [Settings] INFO - setting_missing - MCP_DISABLED_TOOLS not in /tmp/tmp.QM5rRLaskk/tmp/api/table_settings.json
+13:42:07 [Settings] INFO - setting_missing - MCP_DISABLED_TOOLS not in /tmp/tmp.QM5rRLaskk/tmp/api/table_settings.json
+13:42:07 [Settings] INFO - setting_missing - MCP_DISABLED_TOOLS not in /tmp/tmp.QM5rRLaskk/tmp/api/table_settings.json
+13:42:07 [Settings] INFO - setting_missing - MCP_DISABLED_TOOLS not in /tmp/tmp.QM5rRLaskk/tmp/api/table_settings.json
+TOOL_COUNT: 7
+WIRE_LIST_BYTES: 4224
+WIRE_ENVELOPE_BYTES: 4268
+WIRE_EXIT=0
+== dash_check ==
+$ /usr/bin/python3 -c 'import pathlib, sys; bad = [f"{p}: {n}" for p in ("server/api_server/mcp_adapter.py", "test/api_endpoints/test_mcp_adapter.py") for ch, n in (("\u2014", "em-dash"), ("\u2013", "en-dash")) if ch in pathlib.Path(p).read_text(encoding="utf-8")]; print("\n".join(bad) if bad else "DASH_CHECK=OK"); sys.exit(1 if bad else 0)'
+DASH_CHECK=OK
+DASH_EXIT=0
+== zero_churn_diff_check ==
+$ git diff --name-only origin/main -- server/api_server/api_server_start.py server/api_server/openapi server/api_server/nettools_endpoint.py server/models/device_instance.py requirements.txt install .devcontainer test/api_endpoints/test_mcp_openapi_spec.py test/api_endpoints/test_mcp_disabled_tools.py test/test_mcp_disablement.py
+ZERO_CHURN_EXIT=0
+== tracked_modified_vs_head ==
+$ git diff --name-only HEAD
+server/api_server/mcp_adapter.py
+test/api_endpoints/test_mcp_adapter.py
+$ git status --short
+ M server/api_server/mcp_adapter.py
+ M test/api_endpoints/test_mcp_adapter.py
+?? docs/qa/NAX-4/
+TRACKED_CHECK_EXIT=0

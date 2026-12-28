@@ -1,0 +1,9 @@
+85b0ac86e1a9b95c2873a5e382ad95434ed6ff5b502a9716db46e6af1aa61013  server/api_server/mcp_adapter.py
+4506244f209f4e1c9a691d8d2fdd3a390ea0faaf66935952b129e97f8389046c  test/api_endpoints/test_mcp_adapter.py
+0f3e7bbe78bb5318e813cd68f23b3d75d73a3d45e553b8cc901aa27703be3e25  docs/qa/NAX-4/git-diff.patch
+f309e3dd0e1ee6d4663ebd01b7bb044cec9af5bd21bd8c3b648a44a49d63742c  docs/qa/NAX-4/unit-test-results.txt
+3a33d85da4255142f95597d570f7c9bb5888020bceebd73f3310b9c889f1e904  docs/qa/NAX-4/build-check.txt
+eb67b54045413f0b364a68569b5137e305735e570409f2a8d5b3b15b51fea165  docs/qa/NAX-4/api-specialist-review.md
+776a582d06bd15aa84e9af9e6c3f8ac5f8a7f38d330aa7ed4099fa5bf1eaa46a  docs/qa/NAX-4/ui-specialist-review.md
+164305c7c9491103e328e09d2f5f9973b8b5b48f296e7c5780add9c57b734481  docs/qa/NAX-4/message-to-reality-checker.md
+a88f7d4e4453701d305f4a37d379d3a952d6829bd31a2f312a5cc4a504cee0c4  docs/qa/NAX-4/reality-checker-report.md

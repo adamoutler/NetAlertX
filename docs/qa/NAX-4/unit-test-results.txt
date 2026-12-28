@@ -1,0 +1,28 @@
+$ PYTHONPATH="/home/adamoutler/.gemini/antigravity-cli/brain/d7b03d27-73b1-48e1-ac90-c18683ab3e89/scratch/nax_test_env/cov_only:/home/adamoutler/MeatloafBot/NetAlertX-mcp-adapter/server:/home/adamoutler/MeatloafBot/NetAlertX-mcp-adapter/server/plugins" /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 -m pytest -W error -o addopts="" --cov=api_server.mcp_adapter --cov-report=term-missing --cov-fail-under=95 test/api_endpoints/test_mcp_helpers.py test/api_endpoints/test_mcp_adapter.py test/api_endpoints/test_mcp_openapi_spec.py test/api_endpoints/test_mcp_disabled_tools.py test/test_mcp_disablement.py test/api_endpoints/test_mcp_endpoint.py
+# pytest interpreter: /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 (Python 3.12.7)
+============================= test session starts ==============================
+platform linux -- Python 3.12.7, pytest-9.1.1, pluggy-1.7.0
+rootdir: /home/adamoutler/MeatloafBot/NetAlertX-mcp-adapter
+configfile: pyproject.toml
+plugins: cov-7.1.0, anyio-4.15.1
+collected 129 items
+
+test/api_endpoints/test_mcp_helpers.py ......................            [ 17%]
+test/api_endpoints/test_mcp_adapter.py ...................               [ 31%]
+test/api_endpoints/test_mcp_openapi_spec.py ..........................   [ 51%]
+test/api_endpoints/test_mcp_disabled_tools.py ..                         [ 53%]
+test/test_mcp_disablement.py ....                                        [ 56%]
+test/api_endpoints/test_mcp_endpoint.py ................................ [ 81%]
+........................                                                 [100%]
+
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.7-final-0 ________________
+
+Name                               Stmts   Miss  Cover   Missing
+----------------------------------------------------------------
+server/api_server/mcp_adapter.py    1121     11    99%   314-315, 336, 783, 966, 1205, 1240, 1363-1366
+----------------------------------------------------------------
+TOTAL                               1121     11    99%
+Required test coverage of 95% reached. Total coverage: 99.02%
+============================= 129 passed in 12.56s =============================
+EXIT_CODE=0
