@@ -1,0 +1,9 @@
++ /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 -m py_compile server/api_server/mcp_adapter.py test/api_endpoints/test_mcp_adapter.py
++ PYTHONPATH=/home/adamoutler/.cache/uv/archive-v0/RMjI08xkD8PPjomrG1Kd3/lib/python3.14/site-packages
++ /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 -m flake8 --version
+7.4.1 (mccabe: 0.7.0, pycodestyle: 2.15.0, pyflakes: 4.0.3) CPython 3.12.7 on
+Linux
++ PYTHONPATH=/home/adamoutler/.cache/uv/archive-v0/RMjI08xkD8PPjomrG1Kd3/lib/python3.14/site-packages
++ /home/adamoutler/.local/share/uv/tools/pytest/bin/python3 -m flake8 server/api_server/mcp_adapter.py test/api_endpoints/test_mcp_adapter.py --max-line-length=180
++ set +x
+EXIT 0
