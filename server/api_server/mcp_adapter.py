@@ -179,8 +179,30 @@ def _err(code: str, message: str, **extra: Any) -> dict[str, Any]:
     return _reply({"error": code, "message": redact_secrets(message), **extra}, is_error=True)
 
 
+def _configured_disabled_tools() -> set[str]:
+    tokens: set[str] = set()
+    try:
+        setting_val = get_setting_value("MCP_DISABLED_TOOLS")
+        if isinstance(setting_val, (list, tuple, set)):
+            tokens.update(str(p).strip() for p in setting_val if str(p).strip())
+        elif setting_val:
+            tokens.update(p.strip() for p in str(setting_val).split(",") if p.strip())
+    except Exception:
+        pass
+    env_val = os.getenv("MCP_DISABLED_TOOLS")
+    if env_val:
+        tokens.update(p.strip() for p in env_val.split(",") if p.strip())
+    return tokens
+
+
+def _is_disabled(*names: str) -> bool:
+    configured = _configured_disabled_tools()
+    return any(is_tool_disabled(n) or n in configured for n in names)
+
+
 def _any_disabled(*op_ids: str) -> str | None:
-    return next((op for op in op_ids if is_tool_disabled(op)), None)
+    configured = _configured_disabled_tools()
+    return next((op for op in op_ids if is_tool_disabled(op) or op in configured), None)
 
 
 def _call_endpoint(fn: Any, *args: Any, **kwargs: Any) -> tuple[Any, int]:
@@ -362,7 +384,7 @@ class McpSurfaceAdapter:
         suffix = f" Docs: netalertx://llms.txt | REST OpenAPI: {base_url.rstrip('/')}/openapi.json" if base_url else ""
         tools: list[dict[str, Any]] = []
         for spec in _TOOLS_SPEC:
-            if is_tool_disabled(spec["name"]):
+            if _is_disabled(spec["name"]):
                 continue
             item = dict(spec)
             if spec["name"] == "network_overview" and suffix:
@@ -376,7 +398,7 @@ class McpSurfaceAdapter:
         args = {} if arguments is None else arguments
         if not isinstance(args, dict):
             return _err("invalid_arguments", "arguments must be a JSON object.")
-        if is_tool_disabled(name):
+        if _is_disabled(name):
             return _err("tool_disabled", f"Tool '{name}' is disabled by MCP_DISABLED_TOOLS.")
         try:
             return getattr(self, f"_handle_{name}")(args, session_key)
@@ -501,9 +523,9 @@ class McpSurfaceAdapter:
             if col not in FIELD_SOURCE_MAP:
                 return _err("invalid_lock_field", f"Field '{fld}' is not lockable.")
             lock_norm.append(col)
-        if unlock_norm and is_tool_disabled("unlock_device_fields"):
+        if unlock_norm and _is_disabled("unlock_device_fields"):
             return _err("tool_disabled", "Legacy operation 'unlock_device_fields' is disabled.")
-        if lock_norm and is_tool_disabled("lock_device_field"):
+        if lock_norm and _is_disabled("lock_device_field"):
             return _err("tool_disabled", "Legacy operation 'lock_device_field' is disabled.")
 
         target = args.get("target")
@@ -511,25 +533,27 @@ class McpSurfaceAdapter:
             return _err("invalid_target", "target is required.")
         repo = DeviceInstance()
         res = resolve_device(target, device_repo=repo, allow_latest=False)
-        created = False
+        is_creating = False
         if not res.get("ok"):
             if args.get("create_new") is True and _MAC_RE.match(target.strip()):
                 mac = target.strip().lower().replace("-", ":")
-                if err := _check_db_res(repo.setDeviceData(mac, {"createNew": True, "devName": clean_text(args.get("alias") or mac, 80)})):
-                    return err
-                created = True
+                is_creating = True
+                existing: dict[str, Any] = {}
             else:
                 return _err(res.get("error", "device_not_found"), res.get("message", "Device not found."), candidates=res.get("candidates"))
         else:
             mac = res["device"].get("devMac", "")
+            existing = dict(repo.getDeviceData(mac) or {})
 
-        existing = repo.getDeviceData(mac) or {}
-        for col in unlock_norm:
-            if err := _check_db_res(repo.unlockDeviceField(mac, col)):
-                return err
-            existing[FIELD_SOURCE_MAP[col]] = "USER"
+        if unlock_norm and not is_creating:
+            for col in unlock_norm:
+                if err := _check_db_res(repo.unlockDeviceField(mac, col)):
+                    return err
+            existing = dict(repo.getDeviceData(mac) or existing)
 
-        updated: list[str] = ["createNew"] if created else []
+        merged: dict[str, Any] = dict(existing)
+        merged["createNew"] = bool(is_creating)
+        updated: list[str] = ["createNew"] if is_creating else []
         skipped_locked: list[str] = []
         for arg_k, col in _DEVICE_COL_MAP.items():
             if arg_k not in args or args[arg_k] is None:
@@ -551,15 +575,27 @@ class McpSurfaceAdapter:
             elif col in _TEXT_COLS:
                 val = clean_text(val, 500 if col == "devComments" else 80)
             src_col = FIELD_SOURCE_MAP.get(col)
-            if src_col and str(existing.get(src_col, "")).upper() == "LOCKED":
+            if not is_creating and src_col and str(existing.get(src_col) or "").upper() == "LOCKED":
                 skipped_locked.append(col)
+                merged[col] = existing.get(col)
                 continue
-            if err := _check_db_res(repo.updateDeviceColumn(mac, col, val)):
-                return err
-            if src_col:
-                if err := _check_db_res(repo.updateDeviceColumn(mac, src_col, "USER")):
-                    return err
+            if not is_creating:
+                unchanged = (
+                    int(bool(val)) == int(existing.get(col) or 0)
+                    if col in _BOOL_INT_COLS
+                    else existing.get(col) == val
+                )
+                if unchanged:
+                    continue
+            merged[col] = val
             updated.append(col)
+
+        if is_creating and not merged.get("devName"):
+            merged["devName"] = clean_text(mac, 80)
+
+        if is_creating or updated:
+            if err := _check_db_res(repo.setDeviceData(mac, merged)):
+                return err
 
         for col in lock_norm:
             if err := _check_db_res(repo.lockDeviceField(mac, col)):
@@ -572,7 +608,7 @@ class McpSurfaceAdapter:
             "skipped_locked": skipped_locked if len(skipped_locked) <= 3 else len(skipped_locked),
         }
         if args.get("wake") is True:
-            if is_tool_disabled("wake_on_lan"):
+            if _is_disabled("wake_on_lan"):
                 return _err("tool_disabled", "Legacy operation 'wake_on_lan' is disabled.")
             wol_res, wol_code = _call_endpoint(wakeonlan, mac)
             if wol_code >= 400 or (isinstance(wol_res, dict) and wol_res.get("success") is False):

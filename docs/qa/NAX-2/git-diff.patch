@@ -1,9 +1,9 @@
 diff --git a/server/api_server/mcp_adapter.py b/server/api_server/mcp_adapter.py
 new file mode 100644
-index 000000000..279cdf3af
+index 000000000..76d3b46fb
 --- /dev/null
 +++ b/server/api_server/mcp_adapter.py
-@@ -0,0 +1,901 @@
+@@ -0,0 +1,937 @@
 +"""7-tool intent-driven MCP surface adapter for NetAlertX."""
 +
 +from __future__ import annotations
@@ -185,8 +185,30 @@ index 000000000..279cdf3af
 +    return _reply({"error": code, "message": redact_secrets(message), **extra}, is_error=True)
 +
 +
++def _configured_disabled_tools() -> set[str]:
++    tokens: set[str] = set()
++    try:
++        setting_val = get_setting_value("MCP_DISABLED_TOOLS")
++        if isinstance(setting_val, (list, tuple, set)):
++            tokens.update(str(p).strip() for p in setting_val if str(p).strip())
++        elif setting_val:
++            tokens.update(p.strip() for p in str(setting_val).split(",") if p.strip())
++    except Exception:
++        pass
++    env_val = os.getenv("MCP_DISABLED_TOOLS")
++    if env_val:
++        tokens.update(p.strip() for p in env_val.split(",") if p.strip())
++    return tokens
++
++
++def _is_disabled(*names: str) -> bool:
++    configured = _configured_disabled_tools()
++    return any(is_tool_disabled(n) or n in configured for n in names)
++
++
 +def _any_disabled(*op_ids: str) -> str | None:
-+    return next((op for op in op_ids if is_tool_disabled(op)), None)
++    configured = _configured_disabled_tools()
++    return next((op for op in op_ids if is_tool_disabled(op) or op in configured), None)
 +
 +
 +def _call_endpoint(fn: Any, *args: Any, **kwargs: Any) -> tuple[Any, int]:
@@ -368,7 +390,7 @@ index 000000000..279cdf3af
 +        suffix = f" Docs: netalertx://llms.txt | REST OpenAPI: {base_url.rstrip('/')}/openapi.json" if base_url else ""
 +        tools: list[dict[str, Any]] = []
 +        for spec in _TOOLS_SPEC:
-+            if is_tool_disabled(spec["name"]):
++            if _is_disabled(spec["name"]):
 +                continue
 +            item = dict(spec)
 +            if spec["name"] == "network_overview" and suffix:
@@ -382,7 +404,7 @@ index 000000000..279cdf3af
 +        args = {} if arguments is None else arguments
 +        if not isinstance(args, dict):
 +            return _err("invalid_arguments", "arguments must be a JSON object.")
-+        if is_tool_disabled(name):
++        if _is_disabled(name):
 +            return _err("tool_disabled", f"Tool '{name}' is disabled by MCP_DISABLED_TOOLS.")
 +        try:
 +            return getattr(self, f"_handle_{name}")(args, session_key)
@@ -507,9 +529,9 @@ index 000000000..279cdf3af
 +            if col not in FIELD_SOURCE_MAP:
 +                return _err("invalid_lock_field", f"Field '{fld}' is not lockable.")
 +            lock_norm.append(col)
-+        if unlock_norm and is_tool_disabled("unlock_device_fields"):
++        if unlock_norm and _is_disabled("unlock_device_fields"):
 +            return _err("tool_disabled", "Legacy operation 'unlock_device_fields' is disabled.")
-+        if lock_norm and is_tool_disabled("lock_device_field"):
++        if lock_norm and _is_disabled("lock_device_field"):
 +            return _err("tool_disabled", "Legacy operation 'lock_device_field' is disabled.")
 +
 +        target = args.get("target")
@@ -517,25 +539,27 @@ index 000000000..279cdf3af
 +            return _err("invalid_target", "target is required.")
 +        repo = DeviceInstance()
 +        res = resolve_device(target, device_repo=repo, allow_latest=False)
-+        created = False
++        is_creating = False
 +        if not res.get("ok"):
 +            if args.get("create_new") is True and _MAC_RE.match(target.strip()):
 +                mac = target.strip().lower().replace("-", ":")
-+                if err := _check_db_res(repo.setDeviceData(mac, {"createNew": True, "devName": clean_text(args.get("alias") or mac, 80)})):
-+                    return err
-+                created = True
++                is_creating = True
++                existing: dict[str, Any] = {}
 +            else:
 +                return _err(res.get("error", "device_not_found"), res.get("message", "Device not found."), candidates=res.get("candidates"))
 +        else:
 +            mac = res["device"].get("devMac", "")
++            existing = dict(repo.getDeviceData(mac) or {})
 +
-+        existing = repo.getDeviceData(mac) or {}
-+        for col in unlock_norm:
-+            if err := _check_db_res(repo.unlockDeviceField(mac, col)):
-+                return err
-+            existing[FIELD_SOURCE_MAP[col]] = "USER"
++        if unlock_norm and not is_creating:
++            for col in unlock_norm:
++                if err := _check_db_res(repo.unlockDeviceField(mac, col)):
++                    return err
++            existing = dict(repo.getDeviceData(mac) or existing)
 +
-+        updated: list[str] = ["createNew"] if created else []
++        merged: dict[str, Any] = dict(existing)
++        merged["createNew"] = bool(is_creating)
++        updated: list[str] = ["createNew"] if is_creating else []
 +        skipped_locked: list[str] = []
 +        for arg_k, col in _DEVICE_COL_MAP.items():
 +            if arg_k not in args or args[arg_k] is None:
@@ -557,15 +581,27 @@ index 000000000..279cdf3af
 +            elif col in _TEXT_COLS:
 +                val = clean_text(val, 500 if col == "devComments" else 80)
 +            src_col = FIELD_SOURCE_MAP.get(col)
-+            if src_col and str(existing.get(src_col, "")).upper() == "LOCKED":
++            if not is_creating and src_col and str(existing.get(src_col) or "").upper() == "LOCKED":
 +                skipped_locked.append(col)
++                merged[col] = existing.get(col)
 +                continue
-+            if err := _check_db_res(repo.updateDeviceColumn(mac, col, val)):
-+                return err
-+            if src_col:
-+                if err := _check_db_res(repo.updateDeviceColumn(mac, src_col, "USER")):
-+                    return err
++            if not is_creating:
++                unchanged = (
++                    int(bool(val)) == int(existing.get(col) or 0)
++                    if col in _BOOL_INT_COLS
++                    else existing.get(col) == val
++                )
++                if unchanged:
++                    continue
++            merged[col] = val
 +            updated.append(col)
++
++        if is_creating and not merged.get("devName"):
++            merged["devName"] = clean_text(mac, 80)
++
++        if is_creating or updated:
++            if err := _check_db_res(repo.setDeviceData(mac, merged)):
++                return err
 +
 +        for col in lock_norm:
 +            if err := _check_db_res(repo.lockDeviceField(mac, col)):
@@ -578,7 +614,7 @@ index 000000000..279cdf3af
 +            "skipped_locked": skipped_locked if len(skipped_locked) <= 3 else len(skipped_locked),
 +        }
 +        if args.get("wake") is True:
-+            if is_tool_disabled("wake_on_lan"):
++            if _is_disabled("wake_on_lan"):
 +                return _err("tool_disabled", "Legacy operation 'wake_on_lan' is disabled.")
 +            wol_res, wol_code = _call_endpoint(wakeonlan, mac)
 +            if wol_code >= 400 or (isinstance(wol_res, dict) and wol_res.get("success") is False):
@@ -907,10 +943,10 @@ index 000000000..279cdf3af
 +MCP_ADAPTER = McpSurfaceAdapter()
 diff --git a/test/api_endpoints/test_mcp_adapter.py b/test/api_endpoints/test_mcp_adapter.py
 new file mode 100644
-index 000000000..6b38c5285
+index 000000000..f3a561646
 --- /dev/null
 +++ b/test/api_endpoints/test_mcp_adapter.py
-@@ -0,0 +1,576 @@
+@@ -0,0 +1,616 @@
 +"""Comprehensive tests for server/api_server/mcp_adapter.py."""
 +
 +from __future__ import annotations
@@ -1009,7 +1045,6 @@ index 000000000..6b38c5285
 +    monkeypatch.setenv("NETALERTX_DATA", str(data_dir))
 +    monkeypatch.setenv("NETALERTX_TMP", str(tmp_dir))
 +    monkeypatch.setenv("NETALERTX_LOG", str(log_dir))
-+    monkeypatch.setattr(mcp_adapter, "is_tool_disabled", lambda _name: False)
 +    return {"data": data_dir, "tmp": tmp_dir, "log": log_dir, "conf": conf_path}
 +
 +
@@ -1070,10 +1105,27 @@ index 000000000..6b38c5285
 +    wire = json.dumps({"tools": tools}, separators=(",", ":"))
 +    assert len(wire) < 6000
 +
-+    monkeypatch.setattr(mcp_adapter, "is_tool_disabled", lambda n: n == "purge_records")
-+    assert len(MCP_ADAPTER.list_tools()) == 6
++    monkeypatch.setenv("MCP_DISABLED_TOOLS", "purge_records")
++    tools_env = MCP_ADAPTER.list_tools()
++    assert len(tools_env) == 6
++    assert all(t["name"] != "purge_records" for t in tools_env)
 +    res = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_unknown_devices"})
 +    assert res["isError"] is True
++    assert "tool_disabled" in res["content"][0]["text"]
++
++    monkeypatch.delenv("MCP_DISABLED_TOOLS", raising=False)
++    monkeypatch.setattr(mcp_adapter, "get_setting_value", lambda k: "manage_settings,network_probe" if k == "MCP_DISABLED_TOOLS" else "")
++    tools_cfg = MCP_ADAPTER.list_tools()
++    assert len(tools_cfg) == 5
++    assert all(t["name"] not in {"manage_settings", "network_probe"} for t in tools_cfg)
++    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "get"})["isError"] is True
++    assert MCP_ADAPTER.call_tool("network_probe", {"action": "scan_status"})["isError"] is True
++
++    monkeypatch.setattr(mcp_adapter, "get_setting_value", lambda _k: "")
++    monkeypatch.setenv("MCP_DISABLED_TOOLS", "delete_devices")
++    res_op = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_device", "targets": ["aa:bb:cc:dd:ee:01"]})
++    assert res_op["isError"] is True
++    assert "tool_disabled" in res_op["content"][0]["text"]
 +
 +
 +def test_allowlist_and_error_boundary(nax_env, monkeypatch: pytest.MonkeyPatch):
@@ -1169,6 +1221,25 @@ index 000000000..6b38c5285
 +    txt = res["content"][0]["text"]
 +    assert len(txt.encode("utf-8")) < 120
 +    assert "devName" in txt  # in skipped_locked
++    repo.updateDeviceColumn.assert_not_called()
++    merged_mac, merged_payload = repo.setDeviceData.call_args.args
++    assert merged_mac == "aa:bb:cc:dd:ee:01"
++    assert merged_payload["createNew"] is False
++    assert merged_payload["devName"] == "CoreSwitch"  # locked, untouched
++    assert merged_payload["devOwner"] == "Admin"  # omitted column preserved
++    assert merged_payload["devVendor"] == "Cisco Systems"
++
++    # Unchanged value preserves existing plugin *Source and is not listed in updated
++    repo.setDeviceData.reset_mock()
++    repo.getDeviceData.side_effect = lambda m: {
++        **next(d for d in repo.getAll.return_value if d["devMac"] == m),
++        "devLocationSource": "ARPSCAN",
++    } if m == "aa:bb:cc:dd:ee:01" else None
++    res_same = MCP_ADAPTER.call_tool("manage_device", {"target": "aa:bb:cc:dd:ee:01", "location": "Rack1"})
++    assert res_same["isError"] is False
++    assert "devLocation" not in res_same["content"][0]["text"]
++    repo.setDeviceData.assert_not_called()
++
 +    # 10+ fields + wake=True ack < 120 B
 +    res10 = MCP_ADAPTER.call_tool("manage_device", {
 +        "target": "aa:bb:cc:dd:ee:01", "vendor": "Cisco", "owner": "Ops", "device_type": "Switch",
@@ -1185,10 +1256,15 @@ index 000000000..6b38c5285
 +    assert res2["isError"] is False
 +    repo.unlockDeviceField.assert_called_with("aa:bb:cc:dd:ee:01", "devName")
 +
-+    # create_new by MAC
++    # create_new by MAC issues a single setDeviceData call
++    repo.setDeviceData.reset_mock()
 +    res3 = MCP_ADAPTER.call_tool("manage_device", {"target": "11:22:33:44:55:66", "create_new": True, "alias": "NewBox"})
 +    assert res3["isError"] is False
 +    repo.setDeviceData.assert_called_once()
++    c_mac, c_payload = repo.setDeviceData.call_args.args
++    assert c_mac == "11:22:33:44:55:66"
++    assert c_payload["createNew"] is True
++    assert c_payload["devName"] == "NewBox"
 +
 +
 +def test_network_probe(nax_env, monkeypatch: pytest.MonkeyPatch):
@@ -1468,7 +1544,7 @@ index 000000000..6b38c5285
 +    assert "timeout" in probe_res["content"][0]["text"]
 +
 +    # 4. manage_device surfacing isError=True on DB write failure
-+    repo.updateDeviceColumn.return_value = {"success": False, "error": "DB locked"}
++    repo.setDeviceData.return_value = {"success": False, "error": "DB locked"}
 +    md_err = MCP_ADAPTER.call_tool("manage_device", {"target": "CoreSwitch", "comments": "hello"})
 +    assert md_err["isError"] is True
 +    assert "DB locked" in md_err["content"][0]["text"]

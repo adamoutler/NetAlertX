@@ -96,7 +96,6 @@ def nax_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("NETALERTX_DATA", str(data_dir))
     monkeypatch.setenv("NETALERTX_TMP", str(tmp_dir))
     monkeypatch.setenv("NETALERTX_LOG", str(log_dir))
-    monkeypatch.setattr(mcp_adapter, "is_tool_disabled", lambda _name: False)
     return {"data": data_dir, "tmp": tmp_dir, "log": log_dir, "conf": conf_path}
 
 
@@ -157,10 +156,27 @@ def test_list_tools_and_wire_budget(nax_env, monkeypatch: pytest.MonkeyPatch):
     wire = json.dumps({"tools": tools}, separators=(",", ":"))
     assert len(wire) < 6000
 
-    monkeypatch.setattr(mcp_adapter, "is_tool_disabled", lambda n: n == "purge_records")
-    assert len(MCP_ADAPTER.list_tools()) == 6
+    monkeypatch.setenv("MCP_DISABLED_TOOLS", "purge_records")
+    tools_env = MCP_ADAPTER.list_tools()
+    assert len(tools_env) == 6
+    assert all(t["name"] != "purge_records" for t in tools_env)
     res = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_unknown_devices"})
     assert res["isError"] is True
+    assert "tool_disabled" in res["content"][0]["text"]
+
+    monkeypatch.delenv("MCP_DISABLED_TOOLS", raising=False)
+    monkeypatch.setattr(mcp_adapter, "get_setting_value", lambda k: "manage_settings,network_probe" if k == "MCP_DISABLED_TOOLS" else "")
+    tools_cfg = MCP_ADAPTER.list_tools()
+    assert len(tools_cfg) == 5
+    assert all(t["name"] not in {"manage_settings", "network_probe"} for t in tools_cfg)
+    assert MCP_ADAPTER.call_tool("manage_settings", {"action": "get"})["isError"] is True
+    assert MCP_ADAPTER.call_tool("network_probe", {"action": "scan_status"})["isError"] is True
+
+    monkeypatch.setattr(mcp_adapter, "get_setting_value", lambda _k: "")
+    monkeypatch.setenv("MCP_DISABLED_TOOLS", "delete_devices")
+    res_op = MCP_ADAPTER.call_tool("purge_records", {"stage": "request", "operation": "delete_device", "targets": ["aa:bb:cc:dd:ee:01"]})
+    assert res_op["isError"] is True
+    assert "tool_disabled" in res_op["content"][0]["text"]
 
 
 def test_allowlist_and_error_boundary(nax_env, monkeypatch: pytest.MonkeyPatch):
@@ -256,6 +272,25 @@ def test_manage_device(nax_env, monkeypatch: pytest.MonkeyPatch):
     txt = res["content"][0]["text"]
     assert len(txt.encode("utf-8")) < 120
     assert "devName" in txt  # in skipped_locked
+    repo.updateDeviceColumn.assert_not_called()
+    merged_mac, merged_payload = repo.setDeviceData.call_args.args
+    assert merged_mac == "aa:bb:cc:dd:ee:01"
+    assert merged_payload["createNew"] is False
+    assert merged_payload["devName"] == "CoreSwitch"  # locked, untouched
+    assert merged_payload["devOwner"] == "Admin"  # omitted column preserved
+    assert merged_payload["devVendor"] == "Cisco Systems"
+
+    # Unchanged value preserves existing plugin *Source and is not listed in updated
+    repo.setDeviceData.reset_mock()
+    repo.getDeviceData.side_effect = lambda m: {
+        **next(d for d in repo.getAll.return_value if d["devMac"] == m),
+        "devLocationSource": "ARPSCAN",
+    } if m == "aa:bb:cc:dd:ee:01" else None
+    res_same = MCP_ADAPTER.call_tool("manage_device", {"target": "aa:bb:cc:dd:ee:01", "location": "Rack1"})
+    assert res_same["isError"] is False
+    assert "devLocation" not in res_same["content"][0]["text"]
+    repo.setDeviceData.assert_not_called()
+
     # 10+ fields + wake=True ack < 120 B
     res10 = MCP_ADAPTER.call_tool("manage_device", {
         "target": "aa:bb:cc:dd:ee:01", "vendor": "Cisco", "owner": "Ops", "device_type": "Switch",
@@ -272,10 +307,15 @@ def test_manage_device(nax_env, monkeypatch: pytest.MonkeyPatch):
     assert res2["isError"] is False
     repo.unlockDeviceField.assert_called_with("aa:bb:cc:dd:ee:01", "devName")
 
-    # create_new by MAC
+    # create_new by MAC issues a single setDeviceData call
+    repo.setDeviceData.reset_mock()
     res3 = MCP_ADAPTER.call_tool("manage_device", {"target": "11:22:33:44:55:66", "create_new": True, "alias": "NewBox"})
     assert res3["isError"] is False
     repo.setDeviceData.assert_called_once()
+    c_mac, c_payload = repo.setDeviceData.call_args.args
+    assert c_mac == "11:22:33:44:55:66"
+    assert c_payload["createNew"] is True
+    assert c_payload["devName"] == "NewBox"
 
 
 def test_network_probe(nax_env, monkeypatch: pytest.MonkeyPatch):
@@ -555,7 +595,7 @@ def test_r2_regression_fixes(nax_env, monkeypatch: pytest.MonkeyPatch):
     assert "timeout" in probe_res["content"][0]["text"]
 
     # 4. manage_device surfacing isError=True on DB write failure
-    repo.updateDeviceColumn.return_value = {"success": False, "error": "DB locked"}
+    repo.setDeviceData.return_value = {"success": False, "error": "DB locked"}
     md_err = MCP_ADAPTER.call_tool("manage_device", {"target": "CoreSwitch", "comments": "hello"})
     assert md_err["isError"] is True
     assert "DB locked" in md_err["content"][0]["text"]
