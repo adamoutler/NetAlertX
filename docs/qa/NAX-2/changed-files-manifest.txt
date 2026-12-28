@@ -6,3 +6,4 @@ ab268324227422dbd23c33ddbf746837269a749111235fb1268afe8ce427cf4d  docs/qa/NAX-2/
 392ac79b73985c668802ed8231ee8ed0dac44aef2711d1d6be94fd846c4926cd  docs/qa/NAX-2/api-specialist-review.md
 776a582d06bd15aa84e9af9e6c3f8ac5f8a7f38d330aa7ed4099fa5bf1eaa46a  docs/qa/NAX-2/ui-specialist-review.md
 7a5dc04a3654b54209dd693dfb7d8f325e0286fcb8154745d0a78ae3b6074cc2  docs/qa/NAX-2/message-to-reality-checker.md
+41cc41329e7c7764984e8e69e81163d36c976028eeb0a9c0db766d2ac31c84aa  docs/qa/NAX-2/reality-checker-report.md
