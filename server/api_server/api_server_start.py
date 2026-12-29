@@ -1,3 +1,4 @@
+import contextlib
 import threading
 import time
 import sys
@@ -69,6 +70,11 @@ from .mcp_endpoint import (
     mcp_streamable_http,
     openapi_spec,
     get_openapi_spec,
+)
+from .mcp_helpers import (
+    device_write_lock,
+    device_write_locks,
+    topology_write_lock,
 )
 # validation and schemas for MCP v2
 from .openapi.validation import validate_request  # noqa: E402 [flake8 lint suppression]
@@ -417,6 +423,7 @@ def api_get_device(mac, payload=None):
     auth_callable=is_authorized
 )
 def api_set_device(mac, payload=None):
+    """Update or create a device while holding shared topology and per-MAC write locks."""
     device_handler = DeviceInstance()
     # Use validated payload if provided, fall back to request.json for backward compatibility
     data = payload if payload is not None else request.json
@@ -426,7 +433,13 @@ def api_set_device(mac, payload=None):
     elif hasattr(data, "dict"):
         data = data.dict(exclude_unset=True)
 
-    result = device_handler.setDeviceData(mac, data)
+    topology_guard = (
+        topology_write_lock()
+        if isinstance(data, dict) and data.get("devParentMAC") is not None
+        else contextlib.nullcontext()
+    )
+    with topology_guard, device_write_lock(mac):
+        result = device_handler.setDeviceData(mac, data)
     return jsonify(result)
 
 
@@ -445,8 +458,10 @@ def api_set_device(mac, payload=None):
     auth_callable=is_authorized
 )
 def api_delete_device(mac, payload=None):
+    """Delete a device by MAC while holding shared topology and per-MAC write locks."""
     device_handler = DeviceInstance()
-    result = device_handler.deleteDeviceByMAC(mac)
+    with topology_write_lock(), device_write_lock(mac):
+        result = device_handler.deleteDeviceByMAC(mac)
     return jsonify(result)
 
 
@@ -485,8 +500,10 @@ def api_delete_device_events(mac, payload=None):
     auth_callable=is_authorized
 )
 def api_reset_device_props(mac, payload=None):
+    """Reset device properties while holding shared topology and per-MAC write locks."""
     device_handler = DeviceInstance()
-    result = device_handler.resetDeviceProps(mac)
+    with topology_write_lock(), device_write_lock(mac):
+        result = device_handler.resetDeviceProps(mac)
     return jsonify(result)
 
 
@@ -501,6 +518,7 @@ def api_reset_device_props(mac, payload=None):
     auth_callable=is_authorized
 )
 def api_device_copy(payload=None):
+    """Copy device settings and history while holding shared topology and ordered per-MAC locks."""
     data = request.get_json() or {}
     mac_from = data.get("macFrom")
     mac_to = data.get("macTo")
@@ -509,7 +527,8 @@ def api_device_copy(payload=None):
         return jsonify({"success": False, "message": "ERROR: Missing parameters", "error": "macFrom and macTo are required"}), 400
 
     device_handler = DeviceInstance()
-    result = device_handler.copyDevice(mac_from, mac_to)
+    with topology_write_lock(), device_write_locks([mac_from, mac_to]):
+        result = device_handler.copyDevice(mac_from, mac_to)
     return jsonify(result)
 
 
@@ -533,6 +552,7 @@ def api_device_copy(payload=None):
     auth_callable=is_authorized
 )
 def api_device_update_column(mac, payload=None):
+    """Update a single device column while holding the shared per-MAC (and topology for parent) lock."""
     data = request.get_json() or {}
     column_name = data.get("columnName")
     column_value = data.get("columnValue")
@@ -542,7 +562,9 @@ def api_device_update_column(mac, payload=None):
         return jsonify({"success": False, "message": "ERROR: Missing parameters", "error": "columnName and columnValue are required"}), 400
 
     device_handler = DeviceInstance()
-    result = device_handler.updateDeviceColumn(mac, column_name, column_value)
+    topology_guard = topology_write_lock() if column_name == "devParentMAC" else contextlib.nullcontext()
+    with topology_guard, device_write_lock(mac):
+        result = device_handler.updateDeviceColumn(mac, column_name, column_value)
 
     if not result.get("success"):
         return jsonify(result), 404
@@ -582,12 +604,13 @@ def api_device_field_lock(mac, payload=None):
     normalized_mac = normalize_mac(mac)
 
     try:
-        if should_lock:
-            result = device_handler.lockDeviceField(normalized_mac, field_name)
-            action = "locked"
-        else:
-            result = device_handler.unlockDeviceField(normalized_mac, field_name)
-            action = "unlocked"
+        with device_write_lock(normalized_mac):
+            if should_lock:
+                result = device_handler.lockDeviceField(normalized_mac, field_name)
+                action = "locked"
+            else:
+                result = device_handler.unlockDeviceField(normalized_mac, field_name)
+                action = "unlocked"
 
         response = dict(result)
         response["fieldName"] = field_name
@@ -636,7 +659,8 @@ def api_device_fields_unlock(payload=None):
     device_handler = DeviceInstance()
 
     # Call wrapper directly — it handles validation and normalization
-    result = device_handler.unlockFields(mac=mac, fields=fields, clear_all=clear_all)
+    with device_write_locks(None if (clear_all or not mac) else mac):
+        result = device_handler.unlockFields(mac=mac, fields=fields, clear_all=clear_all)
     return jsonify(result)
 
 # --------------------------
@@ -666,7 +690,8 @@ def api_device_set_alias(mac, payload=None):
         return jsonify({"success": False, "message": "ERROR: Missing parameters", "error": "alias is required"}), 400
 
     device_handler = DeviceInstance()
-    result = device_handler.updateDeviceColumn(mac, 'devName', alias)
+    with device_write_lock(mac):
+        result = device_handler.updateDeviceColumn(mac, 'devName', alias)
 
     if not result.get("success"):
         err = result.get("error") or result.get("message") or f"Failed to update alias for device {mac}"
@@ -758,11 +783,14 @@ def api_get_devices(payload: DeviceListAllRequest = None):
     auth_callable=is_authorized
 )
 def api_devices_delete(payload: DeleteDevicesRequest = None):
+    """Delete specified or all devices while holding shared topology and device write locks."""
     device_handler = DeviceInstance()
 
     macs = None if payload.confirm_delete_all else payload.macs
-
-    return jsonify(device_handler.deleteDevices(macs))
+    lock_arg = None if (macs is None or any("*" in str(m) for m in (macs or ()))) else macs
+    with topology_write_lock(), device_write_locks(lock_arg):
+        result = device_handler.deleteDevices(macs)
+    return jsonify(result)
 
 
 @app.route("/devices/empty-macs", methods=["DELETE"])
@@ -775,8 +803,11 @@ def api_devices_delete(payload: DeleteDevicesRequest = None):
     auth_callable=is_authorized
 )
 def api_delete_all_empty_macs(payload=None):
+    """Delete devices with empty MACs while holding shared topology and device write locks."""
     device_handler = DeviceInstance()
-    return jsonify(device_handler.deleteAllWithEmptyMacs())
+    with topology_write_lock(), device_write_locks(None):
+        result = device_handler.deleteAllWithEmptyMacs()
+    return jsonify(result)
 
 
 @app.route("/devices/unknown", methods=["DELETE"])
@@ -789,8 +820,11 @@ def api_delete_all_empty_macs(payload=None):
     auth_callable=is_authorized
 )
 def api_delete_unknown_devices(payload=None):
+    """Delete unknown devices while holding shared topology and device write locks."""
     device_handler = DeviceInstance()
-    return jsonify(device_handler.deleteUnknownDevices())
+    with topology_write_lock(), device_write_locks(None):
+        result = device_handler.deleteUnknownDevices()
+    return jsonify(result)
 
 
 @app.route("/devices/export", methods=["GET"])
@@ -846,6 +880,7 @@ def api_export_devices(format=None, payload=None):
     allow_multipart_payload=True
 )
 def api_import_csv(payload=None):
+    """Import devices from CSV or JSON while holding shared topology and device write locks."""
     device_handler = DeviceInstance()
     json_content = None
     file_storage = None
@@ -855,7 +890,8 @@ def api_import_csv(payload=None):
     else:
         file_storage = request.files.get("file")
 
-    result = device_handler.importCSV(file_storage=file_storage, json_content=json_content)
+    with topology_write_lock(), device_write_locks(None):
+        result = device_handler.importCSV(file_storage=file_storage, json_content=json_content)
 
     if not result.get("success"):
         return jsonify(result), 400

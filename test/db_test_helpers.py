@@ -5,7 +5,7 @@ Import from any test subdirectory with:
 
     import sys, os
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-    from db_test_helpers import make_db, insert_device, minutes_ago, DummyDB, down_event_macs, make_device_dict, sync_insert_devices
+    from db_test_helpers import make_db, insert_device, minutes_ago, DummyDB, down_event_macs, make_device_dict, make_stateful_device_repo, sync_insert_devices
     from db_test_helpers import make_current_scan_dict, insert_current_scan_row_from_dict
     from db_test_helpers import make_plugin_db, make_plugin_dict, make_plugin_event_row, seed_plugin_object, plugin_history_rows, plugin_objects_rows, PluginFakeDB
     from db_test_helpers import make_history_db
@@ -15,7 +15,10 @@ Import from any test subdirectory with:
 import sqlite3
 import sys
 import os
+import threading
+import time
 from datetime import datetime, timezone, timedelta
+from unittest.mock import MagicMock
 
 # Make the 'server' package importable when this module is loaded directly.
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "server"))
@@ -847,3 +850,137 @@ def plugin_objects_rows(conn, prefix: str):
         "SELECT * FROM Plugins_Objects WHERE plugin = ?", (prefix,)
     )
     return cur.fetchall()
+
+
+def make_stateful_device_repo(
+    rows: dict[str, dict],
+    delay_s: float = 0.0,
+    full_row_replace: bool = False,
+) -> MagicMock:
+    """Create a thread-safe mock DeviceInstance repository backed by a lowercase-MAC dict."""
+    repo_lock = threading.Lock()
+    repo = MagicMock()
+    str_defaults = (
+        "devName", "devOwner", "devType", "devVendor", "devIcon", "devGroup",
+        "devLocation", "devComments", "devParentMAC", "devParentPort", "devSSID",
+        "devSite", "devCustomProps", "devVlan",
+    )
+    int_defaults = (
+        "devFavorite", "devStaticIP", "devScan", "devAlertEvents", "devAlertDown",
+        "devCanSleep", "devReqNicsOnline", "devSkipRepeated", "devIsNew", "devIsArchived",
+    )
+
+    def _canon_mac(mac: str) -> str:
+        """Normalize MAC strings to colon-separated lowercase matching DeviceInstance."""
+        s = str(mac or "").strip().lower()
+        if not s or s == "internet":
+            return s
+        if ":" in s:
+            parts = s.split(":")
+        elif "-" in s:
+            parts = s.split("-")
+        elif "." in s and len(s.replace(".", "")) == 12:
+            compact = s.replace(".", "")
+            parts = [compact[i:i + 2] for i in range(0, 12, 2)]
+        else:
+            parts = [s[i:i + 2] for i in range(0, len(s), 2)]
+        return ":".join("*" if p.strip() == "*" else p.strip().zfill(2) for p in parts)
+
+    def _get_row(mac: str) -> dict | None:
+        """Return a delayed snapshot of one device row keyed by normalized lowercase MAC."""
+        if delay_s:
+            time.sleep(delay_s)
+        key = _canon_mac(mac)
+        with repo_lock:
+            row = rows.get(key)
+            return dict(row) if row is not None else None
+
+    def _get_all() -> list[dict]:
+        """Return delayed snapshots of all device rows in the backing map."""
+        if delay_s:
+            time.sleep(delay_s)
+        with repo_lock:
+            return [dict(r) for r in rows.values()]
+
+    def _set_row(mac: str, data: dict) -> dict:
+        """Persist device fields, optionally defaulting omitted columns like DeviceInstance.setDeviceData()."""
+        if delay_s:
+            time.sleep(delay_s)
+        key = _canon_mac(mac)
+        is_create = bool(data.get("createNew", False))
+        with repo_lock:
+            if full_row_replace and not is_create:
+                if key not in rows:
+                    return {"success": False, "error": f"Device {key} not found"}
+                updated = dict(rows[key])
+                for col in str_defaults:
+                    updated[col] = data.get(col) or ""
+                for col in int_defaults:
+                    updated[col] = data.get(col) or 0
+                updated["devParentRelType"] = data.get("devParentRelType") or "default"
+                updated["devForceStatus"] = data.get("devForceStatus") or "dont_force"
+                rows[key] = updated
+            else:
+                target = rows.setdefault(key, make_device_dict(mac=key))
+                target.update({k: v for k, v in data.items() if k != "createNew"})
+        return {"success": True}
+
+    def _update_col(mac: str, column_name: str, column_value) -> dict:
+        """Update one column in the backing row after an optional delay."""
+        if delay_s:
+            time.sleep(delay_s)
+        key = _canon_mac(mac)
+        with repo_lock:
+            if key not in rows:
+                return {"success": False, "error": "Device not found"}
+            rows[key][column_name] = column_value
+        return {"success": True}
+
+    def _reset_props(mac: str) -> dict:
+        """Reset devCustomProps on the backing row after an optional delay."""
+        if delay_s:
+            time.sleep(delay_s)
+        key = _canon_mac(mac)
+        with repo_lock:
+            if key not in rows:
+                return {"success": False, "error": "Device not found"}
+            rows[key]["devCustomProps"] = ""
+        return {"success": True}
+
+    def _delete_one(mac: str) -> dict:
+        """Delete one device row from the backing map after an optional delay."""
+        if delay_s:
+            time.sleep(delay_s)
+        key = _canon_mac(mac)
+        with repo_lock:
+            existed = rows.pop(key, None) is not None
+        return {"success": True, "deleted": 1 if existed else 0}
+
+    def _delete_many(macs=None) -> dict:
+        """Delete matching or all device rows from the backing map after an optional delay."""
+        if delay_s:
+            time.sleep(delay_s)
+        with repo_lock:
+            if macs is None:
+                rows.clear()
+                return {"success": True, "deleted": "all"}
+            count = 0
+            for raw_mac in macs:
+                if rows.pop(_canon_mac(raw_mac), None) is not None:
+                    count += 1
+            return {"success": True, "deleted_count": count}
+
+    repo.getDeviceData.side_effect = _get_row
+    repo.getByMac.side_effect = _get_row
+    repo.getAll.side_effect = _get_all
+    repo.getByStatus.side_effect = lambda _status: _get_all()
+    repo.setDeviceData.side_effect = _set_row
+    repo.updateDeviceColumn.side_effect = _update_col
+    repo.resetDeviceProps.side_effect = _reset_props
+    repo.deleteDeviceByMAC.side_effect = _delete_one
+    repo.deleteDevices.side_effect = _delete_many
+    repo.lockDeviceField.side_effect = lambda _mac, _field: {"success": True}
+    repo.unlockDeviceField.side_effect = lambda _mac, _field: {"success": True}
+    repo.getOpenPorts.return_value = []
+    repo.getAllByMacs.return_value = {}
+    return repo

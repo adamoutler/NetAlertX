@@ -824,6 +824,10 @@ class DeviceInstance:
             conn = get_temp_db_connection()
             cur = conn.cursor()
             cur.execute(sql, values)
+            if not data.get("createNew", False) and cur.rowcount == 0:
+                conn.rollback()
+                conn.close()
+                return {"success": False, "error": f"Device {normalized_mac} not found"}
 
             if data.get("createNew", False):
                 # Initialize source-tracking fields on device creation.

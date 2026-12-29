@@ -1,4 +1,5 @@
 import os
+import stat
 import sys
 from flask import jsonify
 
@@ -43,11 +44,20 @@ def clean_log(log_file):
         write_notification(msg, 'interrupt')
         return jsonify({"success": False, "message": msg}), 400
 
-    log_path = os.path.join(logPath, log_file)
-
+    dir_fd = -1
+    file_fd = -1
     try:
-        # Purge content
-        with open(log_path, "w") as f:
+        # Open the log directory and target file via dir_fd + O_NOFOLLOW to prevent TOCTOU symlink swaps.
+        dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        file_flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+        dir_fd = os.open(logPath, dir_flags)
+        file_fd = os.open(log_file, file_flags, 0o644, dir_fd=dir_fd)
+        if not stat.S_ISREG(os.fstat(file_fd).st_mode):
+            raise OSError(f"Refusing to purge non-regular log file: {log_file}")
+        os.ftruncate(file_fd, 0)
+        file_obj = os.fdopen(file_fd, "w", encoding="utf-8")
+        file_fd = -1
+        with file_obj as f:
             f.write("File manually purged\n")
         msg = f"[clean_log] File {log_file} purged successfully"
 
@@ -60,3 +70,8 @@ def clean_log(log_file):
         mylog('none', [msg])
         write_notification(msg, 'interrupt')
         return jsonify({"success": False, "message": msg}), 500
+    finally:
+        if file_fd >= 0:
+            os.close(file_fd)
+        if dir_fd >= 0:
+            os.close(dir_fd)

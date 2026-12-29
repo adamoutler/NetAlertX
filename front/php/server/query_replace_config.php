@@ -60,16 +60,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     //--------------------------------------------------------------------------
-    // Backup the original file
-    if (file_exists($fullPath)) {
-        copy($fullPath, $fullPath . ".bak");
+    // Coordinate with MCP app.conf.lock sidecar before backup and write
+    $lockPath = $fullPath . ".lock";
+    if (is_link($lockPath) || is_link($fullPath)) {
+        http_response_code(500);
+        die("Refusing to write symlinked configuration or lock file.");
     }
 
-    //--------------------------------------------------------------------------
-    // Write the new configuration
-    if (file_put_contents($fullPath, $input, LOCK_EX) === false) {
+    $lockHandle = fopen($lockPath, "c");
+    if ($lockHandle === false || !flock($lockHandle, LOCK_EX)) {
+        if ($lockHandle !== false) {
+            fclose($lockHandle);
+        }
         http_response_code(500);
-        die("Unable to save configuration file.");
+        die("Unable to acquire configuration lock.");
+    }
+
+    try {
+        if (is_link($fullPath)) {
+            http_response_code(500);
+            die("Refusing to write symlinked configuration file.");
+        }
+
+        //----------------------------------------------------------------------
+        // Backup the original file
+        if (file_exists($fullPath)) {
+            copy($fullPath, $fullPath . ".bak");
+        }
+
+        //----------------------------------------------------------------------
+        // Write the new configuration
+        if (file_put_contents($fullPath, $input, LOCK_EX) === false) {
+            http_response_code(500);
+            die("Unable to save configuration file.");
+        }
+    } finally {
+        flock($lockHandle, LOCK_UN);
+        fclose($lockHandle);
     }
 
     echo "Configuration file saved successfully: " . $safeName;

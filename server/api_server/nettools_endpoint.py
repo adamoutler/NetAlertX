@@ -307,6 +307,7 @@ def internet_info():
             capture_output=True,
             text=True,
             check=True,
+            timeout=15,
         )
 
         if not result.stdout:
@@ -318,6 +319,12 @@ def internet_info():
             "success": True,
             "output": data
         })
+
+    except subprocess.TimeoutExpired:
+        return jsonify({
+            "success": False,
+            "error": "Request to ipinfo.io timed out",
+        }), 504
 
     except (subprocess.CalledProcessError, ValueError, json.JSONDecodeError) as e:
         return jsonify(

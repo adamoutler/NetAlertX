@@ -62,21 +62,6 @@ function saveSettings()
 {
   global $SETTINGS, $FUNCTION, $config_file, $fullConfPath, $configFolderPath, $timestamp;
 
-  // save to the file
-  $new_name = $config_file.'_'.$timestamp.'.backup';
-  $new_location = $configFolderPath.'/'.$new_name;
-
-  if(file_exists( $fullConfPath) != 1)
-  {
-    displayInAppNoti('File "'.$fullConfPath.'" not found or missing read permissions. Creating a new config file.', 'warning');
-  }
-  // create a backup copy
-  elseif (!copy($fullConfPath, $new_location))
-  {
-    displayInAppNoti("Failed to copy file ".$fullConfPath." to ".$new_location." Check your permissions to allow read/write access to the /config folder.", 'error');
-  }
-
-
   // generate a clean .conf file
   $groups = [];
 
@@ -176,22 +161,166 @@ function saveSettings()
   $txt = $txt."#        modified it needs to use python syntax      #\n";
   $txt = $txt."#-------------------IMPORTANT INFO-------------------#\n";
 
-  // open new file and write the new configuration
-  // Backup the original file
-  if (file_exists($fullConfPath)) {
-    copy($fullConfPath, $fullConfPath . ".bak");
+  // Coordinate with MCP app.conf.lock sidecar before backup and write
+  $lockPath = $fullConfPath . ".lock";
+  if (is_link($lockPath) || is_link($fullConfPath)) {
+    http_response_code(500);
+    echo json_encode(['success' => false, 'error' => 'Refusing to write symlinked configuration or lock file.']);
+    return;
+  }
+
+  $lockHandle = fopen($lockPath, "c");
+  if ($lockHandle === false || !flock($lockHandle, LOCK_EX)) {
+    if ($lockHandle !== false) {
+      fclose($lockHandle);
+    }
+    http_response_code(500);
+    echo json_encode(['success' => false, 'error' => 'Unable to acquire configuration lock.']);
+    return;
   }
 
   // Detect whether the frontend needs to block-wait for backend reload
   $requiresReloadWait = getReloadWaitRequired($decodedSettings);
+  $pendingBackupNoti = null;
 
-  // Open the file for writing without changing permissions
-  $file = fopen($fullConfPath, "w") or die("Unable to open file!");
-  fwrite($file, $txt);
-  fclose($file);
+  try {
+    if (!isRegularFileIdentity($lockPath, $lockHandle)) {
+      http_response_code(500);
+      echo json_encode(['success' => false, 'error' => 'Refusing to write symlinked configuration or lock file.']);
+      return;
+    }
+
+    // Re-check before non-truncating open so a dangling symlink cannot create a target
+    if (is_link($fullConfPath)) {
+      http_response_code(500);
+      echo json_encode(['success' => false, 'error' => 'Refusing to write symlinked configuration file.']);
+      return;
+    }
+
+    clearstatcache(true, $fullConfPath);
+    $confExisted = file_exists($fullConfPath);
+
+    // Open without truncating to preserve permissions and inode
+    $file = fopen($fullConfPath, "c+");
+    if ($file === false) {
+      http_response_code(500);
+      echo json_encode(['success' => false, 'error' => 'Unable to open configuration file!']);
+      return;
+    }
+    try {
+      if (!isRegularFileIdentity($fullConfPath, $file)) {
+        http_response_code(500);
+        echo json_encode(['success' => false, 'error' => 'Refusing to write symlinked configuration file.']);
+        return;
+      }
+
+      rewind($file);
+      $originalBytes = stream_get_contents($file);
+      if ($originalBytes === false) {
+        http_response_code(500);
+        echo json_encode(['success' => false, 'error' => 'Unable to read configuration file!']);
+        return;
+      }
+
+      $hadExistingConfig = $confExisted || ($originalBytes !== '');
+      $new_name = $config_file.'_'.$timestamp.'.backup';
+      $new_location = $configFolderPath.'/'.$new_name;
+
+      // Verify rollback backup before truncating an existing configuration
+      if (!$hadExistingConfig) {
+        $pendingBackupNoti = ['File "'.$fullConfPath.'" not found or missing read permissions. Creating a new config file.', 'warning'];
+      } else {
+        if (!writeVerifiedBackupFile($new_location, $originalBytes)) {
+          $pendingBackupNoti = ["Failed to copy file ".$fullConfPath." to ".$new_location." Check your permissions to allow read/write access to the /config folder.", 'error'];
+        }
+        if (!writeVerifiedBackupFile($fullConfPath . ".bak", $originalBytes)) {
+          http_response_code(500);
+          echo json_encode(['success' => false, 'error' => 'Unable to back up configuration file!']);
+          return;
+        }
+      }
+
+      $writeOk = ftruncate($file, 0) && rewind($file) && writeAllAndFlush($file, $txt);
+      if (!$writeOk) {
+        $rollbackFailed = false;
+        if ($hadExistingConfig) {
+          $restored = ftruncate($file, 0) && rewind($file) && writeAllAndFlush($file, $originalBytes);
+          $rollbackFailed = !$restored;
+        } else {
+          @ftruncate($file, 0);
+        }
+        http_response_code(500);
+        echo json_encode([
+          'success' => false,
+          'error' => $rollbackFailed
+            ? 'Unable to write configuration file and rollback from backup failed!'
+            : 'Unable to write configuration file!',
+        ]);
+        return;
+      }
+    } finally {
+      fclose($file);
+    }
+  } finally {
+    flock($lockHandle, LOCK_UN);
+    fclose($lockHandle);
+    if ($pendingBackupNoti !== null) {
+      displayInAppNoti($pendingBackupNoti[0], $pendingBackupNoti[1]);
+    }
+  }
 
   echo json_encode(['success' => true, 'requiresReloadWait' => $requiresReloadWait]);
 
+}
+
+// -------------------------------------------------------------------------------------------
+// Returns true when $path and open $handle refer to the same regular file (no symlink swap).
+function isRegularFileIdentity($path, $handle) {
+  clearstatcache(true, $path);
+  $ls = @lstat($path);
+  $fs = fstat($handle);
+  if ($ls === false || $fs === false) {
+    return false;
+  }
+  if (($ls['mode'] & 0170000) !== 0100000 || ($fs['mode'] & 0170000) !== 0100000) {
+    return false;
+  }
+  return $ls['dev'] === $fs['dev'] && $ls['ino'] === $fs['ino'];
+}
+
+// -------------------------------------------------------------------------------------------
+// Writes all bytes of $data to $stream and flushes, rejecting partial or failed writes.
+function writeAllAndFlush($stream, $data) {
+  $total = strlen($data);
+  $written = 0;
+  while ($written < $total) {
+    $n = fwrite($stream, substr($data, $written));
+    if ($n === false || $n === 0) {
+      return false;
+    }
+    $written += $n;
+  }
+  return fflush($stream);
+}
+
+// -------------------------------------------------------------------------------------------
+// Writes a verified regular-file backup without following symlinks or truncating before checks.
+function writeVerifiedBackupFile($path, $data) {
+  if (is_link($path)) {
+    return false;
+  }
+  $fh = @fopen($path, "c");
+  if ($fh === false) {
+    return false;
+  }
+  try {
+    if (!isRegularFileIdentity($path, $fh)) {
+      return false;
+    }
+    return ftruncate($fh, 0) && rewind($fh) && writeAllAndFlush($fh, $data);
+  } finally {
+    fclose($fh);
+  }
 }
 
 // -------------------------------------------------------------------------------------------
