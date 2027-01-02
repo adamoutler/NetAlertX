@@ -23,6 +23,8 @@ Architecture:
 
 from __future__ import annotations
 
+import hashlib
+import ipaddress
 import threading
 import json
 import uuid
@@ -31,10 +33,11 @@ import time
 import os
 import re
 from copy import deepcopy
+from pathlib import Path
 import secrets
 from typing import Optional, Dict, Any, List, Tuple
 from urllib.parse import quote
-from flask import g, request, jsonify, Response, stream_with_context
+from flask import g, request, jsonify, Response, stream_with_context, has_request_context
 import requests
 from pydantic import ValidationError
 from collections import deque
@@ -45,6 +48,7 @@ from logger import mylog, sanitize_for_log
 # Import the spec generator (our source of truth)
 from .openapi.spec_generator import generate_openapi_spec
 from .openapi.registry import get_registry, is_tool_disabled
+from .mcp_adapter import MCP_ADAPTER, ToolNotFoundError
 
 # =============================================================================
 # CONSTANTS & CONFIGURATION
@@ -755,6 +759,99 @@ def process_mcp_request(
     return response
 
 
+_SAFE_HOSTNAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,253}[A-Za-z0-9])?\Z")
+_SAFE_IPV6_HOST_RE = re.compile(r"^\[([A-Fa-f0-9:.]+)\](?::(\d{1,5}))?\Z")
+_SAFE_PREFIX_RE = re.compile(r"^/[A-Za-z0-9._/-]{1,64}\Z")
+
+
+def _get_safe_graphql_port() -> int:
+    """Return validated GRAPHQL_PORT setting (1..65535), falling back to 20212."""
+    try:
+        raw_port = get_setting_value("GRAPHQL_PORT", use_cache=False)
+    except TypeError:
+        raw_port = get_setting_value("GRAPHQL_PORT")
+    try:
+        port = int(raw_port)
+        if 1 <= port <= 65535:
+            return port
+    except (TypeError, ValueError):
+        pass
+    return 20212
+
+
+def _is_valid_host_header(raw_host: str) -> bool:
+    """Validate Host header structure and port range."""
+    if not isinstance(raw_host, str) or not raw_host or len(raw_host) > 255 or ".." in raw_host:
+        return False
+    if any(ord(ch) <= 32 or ord(ch) >= 127 for ch in raw_host):
+        return False
+    if raw_host.startswith("["):
+        match = _SAFE_IPV6_HOST_RE.fullmatch(raw_host)
+        if not match:
+            return False
+        try:
+            ipaddress.IPv6Address(match.group(1))
+        except ValueError:
+            return False
+        port_str = match.group(2)
+        if port_str is not None:
+            port_num = int(port_str)
+            if not (1 <= port_num <= 65535):
+                return False
+        return True
+    if ":" in raw_host:
+        if raw_host.count(":") != 1:
+            return False
+        host_part, port_part = raw_host.split(":", 1)
+        if not port_part.isdigit():
+            return False
+        port_num = int(port_part)
+        if not (1 <= port_num <= 65535):
+            return False
+    else:
+        host_part = raw_host
+    return bool(_SAFE_HOSTNAME_RE.fullmatch(host_part))
+
+
+def _get_request_host_port() -> str:
+    """Return sanitized request host[:port] or localhost:<GRAPHQL_PORT>."""
+    port = _get_safe_graphql_port()
+    if not has_request_context():
+        return f"localhost:{port}"
+    raw_host = request.host or ""
+    if not _is_valid_host_header(raw_host):
+        return f"localhost:{port}"
+    return raw_host
+
+
+def _get_request_api_base() -> str:
+    """Return sanitized base URL (scheme://host[:port][prefix]) for the current request."""
+    host = _get_request_host_port()
+    if not has_request_context():
+        return f"http://{host}"
+    trusted_proxy = (request.remote_addr or "") in {"127.0.0.1", "::1"}
+    xf_proto = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+    scheme = (
+        xf_proto
+        if (trusted_proxy and xf_proto in {"http", "https"})
+        else (request.scheme if request.scheme in {"http", "https"} else "http")
+    )
+    raw_prefix = (request.headers.get("X-Forwarded-Prefix") or "").split(",")[0].strip()
+    stripped_prefix = raw_prefix.rstrip("/")
+    if all((
+        trusted_proxy,
+        bool(_SAFE_PREFIX_RE.fullmatch(raw_prefix)),
+        "//" not in raw_prefix,
+        ".." not in raw_prefix,
+        stripped_prefix != "",
+        all(seg and seg not in {".", ".."} for seg in stripped_prefix.split("/")[1:]),
+    )):
+        prefix = stripped_prefix
+    else:
+        prefix = ""
+    return f"{scheme}://{host}{prefix}"
+
+
 def _dispatch_mcp_method(
     method: str,
     msg_id: Any,
@@ -781,6 +878,8 @@ def _dispatch_mcp_method(
         if session_id:
             mark_session_initialized(session_id, protocol_version=negotiated_version)
 
+        api_base = _get_request_api_base()
+
         return {
             "jsonrpc": "2.0",
             "id": msg_id,
@@ -794,7 +893,12 @@ def _dispatch_mcp_method(
                 "serverInfo": {
                     "name": MCP_SERVER_NAME,
                     "version": MCP_SERVER_VERSION
-                }
+                },
+                "instructions": (
+                    "NetAlertX intent MCP (Compact YAML). Start with network_overview or devices. "
+                    "Docs index: netalertx://llms.txt (or UI /llms.txt). "
+                    f"Direct REST OpenAPI (same Bearer API_TOKEN): {api_base}/openapi.json"
+                )
             }
         }
 
@@ -812,9 +916,7 @@ def _dispatch_mcp_method(
     # tools/list - List available tools
     # -------------------------------------------------------------------------
     if method == "tools/list":
-        from flask import current_app
-        spec = get_openapi_spec(flask_app=current_app)
-        tools = map_openapi_to_mcp_tools(spec)
+        tools = MCP_ADAPTER.list_tools(base_url=_get_request_api_base())
 
         return {
             "jsonrpc": "2.0",
@@ -829,21 +931,32 @@ def _dispatch_mcp_method(
     # -------------------------------------------------------------------------
     if method == "tools/call":
         tool_name = params.get("name")
-        tool_args = params["arguments"] if "arguments" in params else {}
+        raw_args = params.get("arguments")
+        tool_args = {} if raw_args is None else raw_args
 
-        if not tool_name:
+        if not isinstance(tool_name, str) or not tool_name.strip():
             return _error_response(msg_id, -32602, "Missing tool name")
 
         if not isinstance(tool_args, dict):
             return _error_response(msg_id, -32602, "Invalid tool arguments: expected object")
 
-        # Find the route for this tool
-        route = find_route_for_tool(tool_name)
-        if not route:
+        if session_id:
+            session_key = f"sess:{session_id}"
+        elif has_request_context():
+            cred = str(getattr(g, "mcp_auth_token", "") or request.headers.get("Authorization", ""))
+            if cred:
+                digest = hashlib.sha256(cred.encode("utf-8")).hexdigest()[:24]
+                session_key = f"auth:{digest}"
+            else:
+                session_key = "stateless"
+        else:
+            session_key = "stateless"
+
+        try:
+            result = MCP_ADAPTER.call_tool(tool_name, tool_args, session_key=session_key)
+        except ToolNotFoundError:
             return _error_response(msg_id, -32601, f"Tool '{tool_name}' not found")
 
-        # Execute the tool via loopback HTTP call
-        result = _execute_tool(route, tool_args)
         return {
             "jsonrpc": "2.0",
             "id": msg_id,
@@ -868,8 +981,8 @@ def _dispatch_mcp_method(
     # -------------------------------------------------------------------------
     if method == "resources/read":
         uri = params.get("uri")
-        if not uri:
-            return _error_response(msg_id, -32602, "Missing resource URI")
+        if not isinstance(uri, str) or not uri.strip():
+            return _error_response(msg_id, -32602, "Missing or invalid resource URI")
 
         content = _read_resource(uri)
         return {
@@ -898,10 +1011,13 @@ def _dispatch_mcp_method(
     # -------------------------------------------------------------------------
     if method == "prompts/get":
         prompt_name = params.get("name")
-        prompt_args = params.get("arguments", {})
+        if not isinstance(prompt_name, str) or not prompt_name.strip():
+            return _error_response(msg_id, -32602, "Missing or invalid prompt name")
 
-        if not prompt_name:
-            return _error_response(msg_id, -32602, "Missing prompt name")
+        raw_pargs = params.get("arguments")
+        prompt_args = {} if raw_pargs is None else raw_pargs
+        if not isinstance(prompt_args, dict):
+            return _error_response(msg_id, -32602, "Invalid prompt arguments: expected object")
 
         prompt_result = _get_prompt(prompt_name, prompt_args)
         return {
@@ -924,8 +1040,6 @@ def _dispatch_mcp_method(
     # Unknown method
     # -------------------------------------------------------------------------
     return _error_response(msg_id, -32601, f"Method '{method}' not found")
-
-    return None
 
 
 def _error_response(msg_id: Any, code: int, message: str) -> Dict[str, Any]:
@@ -1067,7 +1181,10 @@ def get_log_dir() -> str:
     log_dir = os.getenv("NETALERTX_LOG")
     if not log_dir:
         # Fallback to setting value if environment variable is not set
-        log_dir = get_setting_value("NETALERTX_LOG")
+        try:
+            log_dir = get_setting_value("NETALERTX_LOG", use_cache=False)
+        except TypeError:
+            log_dir = get_setting_value("NETALERTX_LOG")
 
     if not log_dir:
         # If still not set, we return an empty string to indicate missing config
@@ -1077,15 +1194,15 @@ def get_log_dir() -> str:
 
 
 def _list_resources() -> List[Dict[str, Any]]:
-    """List available MCP resources (read-only data like logs and API spec)."""
+    """List available MCP resources (read-only data like logs and docs index)."""
     resources = []
 
-    # API Specification
+    # LLM & MCP Documentation Index
     resources.append({
-        "uri": "netalertx://api/openapi.json",
-        "name": "OpenAPI Specification",
-        "description": "The full OpenAPI 3.1 specification for the NetAlertX API and MCP tools",
-        "mimeType": "application/json"
+        "uri": "netalertx://llms.txt",
+        "name": "NetAlertX LLM & MCP Documentation Index",
+        "description": "Quickstart and categorized raw Markdown documentation index (llms.txt)",
+        "mimeType": "text/markdown"
     })
 
     log_dir = get_log_dir()
@@ -1132,14 +1249,21 @@ def _list_resources() -> List[Dict[str, Any]]:
 def _read_resource(uri: str) -> List[Dict[str, Any]]:
     """Read a resource by URI."""
 
-    # Handle API Specification
-    if uri == "netalertx://api/openapi.json":
-        from flask import current_app
-        spec = get_openapi_spec(flask_app=current_app)
+    # Handle LLM & MCP Documentation Index before log_dir check
+    if uri == "netalertx://llms.txt":
+        app_llms = os.path.join(os.getenv("NETALERTX_APP", "/app"), "front", "llms.txt")
+        llms_path = app_llms if os.path.isfile(app_llms) else str(Path(__file__).resolve().parents[2] / "front" / "llms.txt")
+        try:
+            with open(llms_path, "r", encoding="utf-8") as f:
+                raw_text = f.read()
+        except OSError:
+            return [{"uri": uri, "text": "Error: llms.txt not found"}]
+        rendered = raw_text.replace("http://<HOST>:<GRAPHQL_PORT>", _get_request_api_base())
+        rendered = rendered.replace("<HOST>:<GRAPHQL_PORT>", _get_request_host_port())
         return [{
             "uri": uri,
-            "mimeType": "application/json",
-            "text": json.dumps(spec, indent=2)
+            "mimeType": "text/markdown",
+            "text": rendered
         }]
 
     log_dir = get_log_dir()
@@ -1230,9 +1354,9 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
                         "type": "text",
                         "text": (
                             "Please analyze the network health by:\n"
-                            "1. Getting device totals to see overall status\n"
-                            "2. Checking recent events for any alerts\n"
-                            "3. Looking at network topology for connectivity\n"
+                            "1. Calling network_overview to check device/event totals, down/new highlights, and host health\n"
+                            "2. Calling investigate_events to review recent alerts and events\n"
+                            "3. Calling devices (lod='summary') if specific device groups need inspection\n"
                             "Summarize findings and highlight any concerns."
                         )
                     }
@@ -1251,9 +1375,9 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
                         "type": "text",
                         "text": (
                             f"Please investigate the device '{device_id}' by:\n"
-                            f"1. Search for the device to get its details\n"
-                            f"2. Check any recent events for this device\n"
-                            f"3. Check open ports if available\n"
+                            f"1. Calling devices(target='{device_id}', lod='full') to get its details\n"
+                            f"2. Calling investigate_events(scope='events', target='{device_id}') for recent events related to this device\n"
+                            f"3. Calling network_probe(action='nmap', target='{device_id}') if open port inspection is needed\n"
                             "Provide a summary of the device's status and any notable findings."
                         )
                     }
@@ -1272,9 +1396,9 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
                         "type": "text",
                         "text": (
                             f"Please help troubleshoot connectivity to '{target_ip}' by:\n"
-                            f"1. Run a traceroute to identify network hops\n"
-                            f"2. Search for the device by IP to get its info\n"
-                            f"3. Check recent events for connection issues\n"
+                            f"1. Calling network_probe(action='traceroute', target='{target_ip}') to identify network hops\n"
+                            f"2. Calling devices(target='{target_ip}', lod='standard') to get its info\n"
+                            f"3. Calling investigate_events to check recent connection issues\n"
                             "Provide analysis of the network path and potential issues."
                         )
                     }
